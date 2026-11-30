@@ -15,7 +15,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import ExcelJS from "exceljs";
 
 import {
-  apiCalls, appendRow, clearRow, getHeaders, readTab, readTabs, replaceTabRows, resetApiCalls, updateRow,
+  apiCalls, appendRow, clearRow, dbPool, getHeaders, initDatabase, readTab, readTabs, replaceTabRows, resetApiCalls, tableName, updateRow,
   withLock, type Row,
 } from "./db.js";
 import { hasRole, signToken, verifyToken, type Session } from "./auth.js";
@@ -214,11 +214,23 @@ app.get("/api/policy", requireAuth, handler(async (_req, res) => {
 }));
 
 /**
- * The Policy Book: a PDF whose Google Drive link the admin pastes into POLICY_BOOK_URL (Config).
- * The server fetches it and hands the bytes to the signed-in user's browser, which draws the pages
- * itself — there is no Drive page, toolbar or download button in between.
+ * The Policy Book: a PDF an admin uploads in Config (kept in the PolicyBookFile table, readable
+ * only by signed-in people), or — the older way — a Google Drive link in POLICY_BOOK_URL. The
+ * server hands the bytes to the signed-in user's browser, which draws the pages itself; there is no
+ * Drive page, toolbar or download button in between. An uploaded file wins over the link.
  */
 let policyBookCache: { url: string; at: number; bytes: Buffer } | null = null;
+const POLICY_BOOK_MAX_BYTES = 20 * 1024 * 1024;
+
+/** The uploaded file's details, without its contents — cheap enough to check on every request. */
+async function uploadedPolicyBook(): Promise<{ fileName: string; uploadedBy: string; uploadedAt: string; size: number } | null> {
+  await initDatabase(); // makes sure the table exists; runs once per instance
+  const { rows } = await dbPool().query(
+    `SELECT file_name, uploaded_by, uploaded_at, size FROM "${tableName("PolicyBookFile")}" ORDER BY "_row" DESC LIMIT 1`,
+  );
+  const r = rows[0];
+  return r ? { fileName: r.file_name, uploadedBy: r.uploaded_by, uploadedAt: r.uploaded_at, size: Number(r.size) || 0 } : null;
+}
 
 function driveFileId(link: string): string {
   return link.match(/\/d\/([\w-]{10,})/)?.[1] || link.match(/[?&]id=([\w-]{10,})/)?.[1] || "";
@@ -242,13 +254,23 @@ async function fetchPolicyBook(link: string): Promise<Buffer> {
 }
 
 app.get("/api/policy-book", requireAuth, handler(async (_req, res) => {
-  const link = String((await loadPolicy()).config.POLICY_BOOK_URL || "").trim();
-  if (!link) {
-    res.status(404).json({ error: "The Policy Book has not been added yet." });
-    return;
-  }
-  if (!policyBookCache || policyBookCache.url !== link || Date.now() - policyBookCache.at > 10 * 60_000) {
-    policyBookCache = { url: link, at: Date.now(), bytes: await fetchPolicyBook(link) };
+  const uploaded = await uploadedPolicyBook();
+  if (uploaded) {
+    // Cached per upload: a new upload changes the key, so nobody keeps seeing the old book.
+    const key = `upload:${uploaded.uploadedAt}`;
+    if (!policyBookCache || policyBookCache.url !== key) {
+      const { rows } = await dbPool().query(`SELECT data FROM "${tableName("PolicyBookFile")}" ORDER BY "_row" DESC LIMIT 1`);
+      policyBookCache = { url: key, at: Date.now(), bytes: Buffer.from(String(rows[0]?.data || ""), "base64") };
+    }
+  } else {
+    const link = String((await loadPolicy()).config.POLICY_BOOK_URL || "").trim();
+    if (!link) {
+      res.status(404).json({ error: "The Policy Book has not been added yet." });
+      return;
+    }
+    if (!policyBookCache || policyBookCache.url !== link || Date.now() - policyBookCache.at > 10 * 60_000) {
+      policyBookCache = { url: link, at: Date.now(), bytes: await fetchPolicyBook(link) };
+    }
   }
   res.set({
     "Content-Type": "application/pdf",
@@ -257,6 +279,52 @@ app.get("/api/policy-book", requireAuth, handler(async (_req, res) => {
     "X-Content-Type-Options": "nosniff",
   });
   res.send(policyBookCache.bytes);
+}));
+
+/** Admin: the uploaded Policy Book's details (no contents), for the Config card. */
+app.get("/api/admin/policy-book", requireAuth, handler(async (req, res) => {
+  if (!hasRole(req.session, "admin")) { res.status(403).json({ error: "Admin access required." }); return; }
+  res.json({ file: await uploadedPolicyBook() });
+}));
+
+/**
+ * Admin: uploads the Policy Book. The body is the PDF itself (Content-Type: application/pdf, not
+ * JSON, so the 2 MB JSON limit does not apply), with the file name in ?name=. Replaces any earlier upload.
+ */
+app.post("/api/admin/policy-book", requireAuth, handler(async (req, res) => {
+  if (!hasRole(req.session, "admin")) { res.status(403).json({ error: "Admin access required." }); return; }
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += buf.length;
+    if (size > POLICY_BOOK_MAX_BYTES) {
+      res.status(413).json({ error: `The PDF is larger than ${POLICY_BOOK_MAX_BYTES / 1024 / 1024} MB.` });
+      return;
+    }
+    chunks.push(buf);
+  }
+  const bytes = Buffer.concat(chunks);
+  if (bytes.subarray(0, 5).toString() !== "%PDF-") {
+    res.status(400).json({ error: "That file is not a PDF." });
+    return;
+  }
+  const fileName = String(req.query.name || "Policy Book.pdf").slice(0, 200);
+  const file = { fileName, uploadedBy: req.session.name, uploadedAt: nowISO(), size: bytes.length };
+  await replaceTabRows("PolicyBookFile", [{
+    file_name: file.fileName, uploaded_by: file.uploadedBy, uploaded_at: file.uploadedAt,
+    size: String(file.size), data: bytes.toString("base64"),
+  }]);
+  policyBookCache = { url: `upload:${file.uploadedAt}`, at: Date.now(), bytes };
+  res.json({ file });
+}));
+
+/** Admin: removes the uploaded Policy Book (the Drive link, if any, is used again). */
+app.delete("/api/admin/policy-book", requireAuth, handler(async (req, res) => {
+  if (!hasRole(req.session, "admin")) { res.status(403).json({ error: "Admin access required." }); return; }
+  await replaceTabRows("PolicyBookFile", []);
+  policyBookCache = null;
+  res.json({ ok: true });
 }));
 
 /**

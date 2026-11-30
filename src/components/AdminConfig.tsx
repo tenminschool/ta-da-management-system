@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Check, ChevronDown, ChevronUp, GripVertical, Loader2, Pencil, Plus, Save, Trash2, X } from "lucide-react";
-import { api, type EmployeeLite } from "../api.js";
+import { Check, ChevronDown, ChevronUp, FileText, GripVertical, Loader2, Pencil, Plus, Save, Trash2, Upload, X } from "lucide-react";
+import { api, getToken, type EmployeeLite } from "../api.js";
 import type { InsideCityBlockEntry, UnlockRequest } from "../../shared/types.js";
 import { sendMails } from "../lib/mail.js";
 import { Card, Notice, Spinner } from "./ui.js";
@@ -504,7 +504,24 @@ function SettleRule({
   );
 }
 
-/** POLICY_BOOK_URL in the Config tab: the Google Drive link of the Policy Book PDF everyone can read. */
+/** The uploaded Policy Book PDF (kept in the app's own database, readable only when signed in). */
+type PolicyBookFile = { fileName: string; uploadedBy: string; uploadedAt: string; size: number };
+
+async function policyBookCall(method: "GET" | "POST" | "DELETE", file?: File): Promise<{ file?: PolicyBookFile | null }> {
+  const res = await fetch(`/api/admin/policy-book${file ? `?name=${encodeURIComponent(file.name)}` : ""}`, {
+    method,
+    headers: { Authorization: `Bearer ${getToken()}`, ...(file ? { "Content-Type": "application/pdf" } : {}) },
+    body: file,
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || "Something went wrong. Please try again.");
+  return body;
+}
+
+/**
+ * The Policy Book: an admin uploads the PDF here. The older way, a Google Drive link in
+ * POLICY_BOOK_URL, still works as a fallback when nothing is uploaded.
+ */
 function PolicyBookLink({
   rows, cols, onSaved,
 }: { rows: Record<string, string>[]; cols: string[]; onSaved: (rows: Record<string, string>[]) => void }) {
@@ -514,6 +531,48 @@ function PolicyBookLink({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
+
+  const [file, setFile] = useState<PolicyBookFile | null>(null);
+  const [fileBusy, setFileBusy] = useState(false);
+  const [fileNote, setFileNote] = useState("");
+
+  useEffect(() => {
+    policyBookCall("GET").then((r) => setFile(r.file ?? null)).catch(() => {});
+  }, []);
+
+  async function upload(picked: File | undefined) {
+    if (!picked) return;
+    setError("");
+    setFileNote("");
+    if (picked.type && picked.type !== "application/pdf") { setError("Pick a PDF file."); return; }
+    if (picked.size > 20 * 1024 * 1024) { setError("The PDF is larger than 20 MB."); return; }
+    setFileBusy(true);
+    try {
+      const r = await policyBookCall("POST", picked);
+      setFile(r.file ?? null);
+      setFileNote("Uploaded — everyone now sees this Policy Book.");
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setFileBusy(false);
+    }
+  }
+
+  async function removeFile() {
+    if (!window.confirm("Remove the uploaded Policy Book?")) return;
+    setFileBusy(true);
+    setError("");
+    setFileNote("");
+    try {
+      await policyBookCall("DELETE");
+      setFile(null);
+      setFileNote(current ? "Removed — the Drive link below is used again." : "Removed.");
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setFileBusy(false);
+    }
+  }
 
   async function save() {
     const link = value.trim();
@@ -542,9 +601,43 @@ function PolicyBookLink({
   return (
     <Card
       title="Policy Book"
-      subtitle="Paste the Google Drive link of the PDF. Share it as “Anyone with the link can view”. Everyone sees it under Policy Book in the sidebar, as pages they can turn — no download."
+      subtitle="Upload the Policy Book PDF. Only people signed in to this app can read it — the file can stay restricted to 10 Minute School in Drive. Everyone sees it under Policy Book in the sidebar, as pages they can turn — no download."
     >
       {error && <div className="mb-3"><Notice tone="error" items={[error]} /></div>}
+      {fileNote && <div className="mb-3"><Notice tone="info" items={[fileNote]} /></div>}
+
+      {file ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 p-3">
+          <FileText size={20} className="shrink-0 text-slate-400" />
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-sm font-medium text-slate-800">{file.fileName}</div>
+            <div className="text-xs text-slate-500">
+              {(file.size / 1024 / 1024).toFixed(1)} MB · uploaded by {file.uploadedBy || "an admin"}
+              {file.uploadedAt ? ` on ${new Date(file.uploadedAt).toLocaleString()}` : ""}
+            </div>
+          </div>
+          <label className="btn-ghost cursor-pointer">
+            {fileBusy ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />} Replace
+            <input type="file" accept="application/pdf" className="hidden" disabled={fileBusy}
+              onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} />
+          </label>
+          <button className="flex size-9 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+            aria-label="Remove the uploaded Policy Book" disabled={fileBusy} onClick={() => void removeFile()}>
+            <Trash2 size={15} />
+          </button>
+        </div>
+      ) : (
+        <label className="btn-primary inline-flex cursor-pointer">
+          {fileBusy ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />} Upload PDF
+          <input type="file" accept="application/pdf" className="hidden" disabled={fileBusy}
+            onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} />
+        </label>
+      )}
+
+      <p className="mb-1.5 mt-5 text-xs font-semibold uppercase tracking-wide text-slate-400">
+        Or a Google Drive link{file ? " (not used while a PDF is uploaded)" : ""}
+      </p>
+      <p className="mb-2 text-xs text-slate-500">Only works if the file is shared as “Anyone with the link can view”.</p>
       <div className="flex flex-wrap items-center gap-2">
         <input
           className="field min-w-0 flex-1"
