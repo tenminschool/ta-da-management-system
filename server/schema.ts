@@ -299,6 +299,13 @@ export const TABS: TabSpec[] = [
       ["ApprovalStage", "payment_processing", "Payment", 4, "finance", "Yes"],
     ],
   },
+  // ── The Policy Book PDF an admin uploaded in Config: one row, the file as base64 ──
+  {
+    title: "PolicyBookFile",
+    color: SLATE,
+    widths: [220, 220, 170, 90, 200],
+    headers: ["file_name", "uploaded_by", "uploaded_at", "size", "data"],
+  },
 ];
 
 export const TAB = Object.fromEntries(TABS.map((t) => [t.title, t])) as Record<string, TabSpec>;
