@@ -36,7 +36,7 @@ export default function PolicyBook() {
           const base = page.getViewport({ scale: 1 });
           if (n === 1) setRatio(base.height / base.width);
           // Drawn wide enough to stay sharp on a large or high-density screen.
-          const viewport = page.getViewport({ scale: 1500 / base.width });
+          const viewport = page.getViewport({ scale: 2000 / base.width });
           const canvas = document.createElement("canvas");
           canvas.width = viewport.width;
           canvas.height = viewport.height;
@@ -101,8 +101,10 @@ export default function PolicyBook() {
 
   const [flipped, setFlipped] = useState(0); // two-page book: leaves turned
   const [index, setIndex] = useState(0); // one page at a time: the sheet shown
-  // One page at a time on a phone, an A4 page is small text; zoom doubles it and the reader scrolls around it.
-  const [zoom, setZoom] = useState(false);
+  // Zoom, on any screen: the pages grow and the reader scrolls around them; the arrows still turn pages.
+  const ZOOMS = [1, 1.25, 1.5, 2, 2.5];
+  const [zoomAt, setZoomAt] = useState(0);
+  const zoom = ZOOMS[zoomAt];
   const go = (d: number) =>
     single
       ? setIndex((i) => Math.max(0, Math.min(sheets.length - 1, i + d)))
@@ -119,9 +121,9 @@ export default function PolicyBook() {
 
   // Sizes. In full screen the book fits the screen's height; otherwise it fills the width.
   const fitH = (full ? vh - 110 : Infinity) / ratio;
-  const pageW = single
+  const pageW = zoom * (single
     ? Math.max(160, Math.min(width, fitH))
-    : Math.max(160, Math.min(760, width / 2 - 8, fitH));
+    : Math.max(160, Math.min(760, width / 2 - 24, fitH)));
   const pageH = pageW * ratio;
   // Closed, the front cover sits centred; once every leaf is turned the back cover does.
   const shift = flipped === 0 ? -pageW / 2 : flipped === leaves ? pageW / 2 : 0;
@@ -173,22 +175,22 @@ export default function PolicyBook() {
                 <Minimize2 size={14} /> Exit full screen
               </button>
             )}
-            <div ref={box} className="overflow-hidden py-3">
+            {/* The reading area: a warm "desk" the book lies on. Zoomed in, it scrolls. */}
+            <div
+              ref={box}
+              className={`rounded-xl py-6 ${full ? "" : "bg-[#efebe4]"} ${zoom > 1 ? "overflow-auto" : "overflow-hidden"}`}
+              style={zoom > 1 ? { maxHeight: full ? vh - 120 : vh * 0.8 } : undefined}
+            >
               {single ? (
-                zoom ? (
-                  // Zoomed: twice the size, scrolled with a finger; the arrows still turn pages.
-                  <div className="overflow-auto rounded-md shadow-xl" style={{ height: Math.min(pageH, vh * 0.75) }}>
-                    <div className="relative" style={{ width: pageW * 2, height: pageH * 2 }}>
-                      <Face src={sheets[index]} w={pageW * 2} h={pageH * 2} flat />
-                    </div>
-                  </div>
-                ) : (
-                // One page at a time; tap the right two-thirds for the next page, the left third to go back.
+                // One page at a time; tap the right two-thirds for the next page, the left third to go back
+                // (not while zoomed, when a tap is for scrolling).
                 <div className="relative mx-auto" style={{ width: pageW, height: pageH }}>
                   <div
                     key={index}
-                    className="absolute inset-0 animate-[pageIn_.35s_ease-out] overflow-hidden rounded-md shadow-xl"
+                    className="absolute inset-0 animate-[pageIn_.35s_ease-out] overflow-hidden rounded-sm"
+                    style={{ boxShadow: "0 18px 40px -12px rgba(0,0,0,.45), 0 2px 6px rgba(0,0,0,.15)" }}
                     onClick={(e) => {
+                      if (zoom > 1) return;
                       const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
                       go(e.clientX - r.left < r.width / 3 ? -1 : 1);
                     }}
@@ -196,12 +198,15 @@ export default function PolicyBook() {
                     <Face src={sheets[index]} w={pageW} h={pageH} flat />
                   </div>
                 </div>
-                )
               ) : (
                 <div
                   className="relative mx-auto transition-transform duration-700 ease-in-out"
                   style={{ width: pageW * 2, height: pageH, perspective: 2600, transform: `translateX(${shift}px)` }}
                 >
+                  {/* The book block under the pages: a shadow on the desk and the stacked page edges on
+                      each side — more on the left as you read on, fewer on the right. */}
+                  {flipped > 0 && <PageStack side="left" w={pageW} h={pageH} depth={Math.min(6, flipped)} />}
+                  {flipped < leaves && <PageStack side="right" w={pageW} h={pageH} depth={Math.min(6, leaves - flipped)} />}
                   {Array.from({ length: leaves }, (_, i) => {
                     const turned = i < flipped;
                     return (
@@ -212,7 +217,7 @@ export default function PolicyBook() {
                           left: "50%", width: pageW, height: pageH, transformOrigin: "left center",
                           transformStyle: "preserve-3d", transition: "transform 0.9s cubic-bezier(.45,.05,.25,1)",
                           transform: turned ? "rotateY(-180deg)" : "rotateY(0deg)",
-                          zIndex: turned ? i : leaves - i,
+                          zIndex: 10 + (turned ? i : leaves - i),
                         }}
                         onClick={() => go(turned ? -1 : 1)}
                       >
@@ -224,7 +229,7 @@ export default function PolicyBook() {
                 </div>
               )}
             </div>
-            <div className="mt-3 flex items-center justify-center gap-4">
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
               <button className={full ? "rounded-lg p-2 text-white hover:bg-white/10 disabled:opacity-30" : "btn-ghost"} onClick={() => go(-1)} disabled={atStart} aria-label="Previous page">
                 <ChevronLeft size={20} />
               </button>
@@ -232,15 +237,27 @@ export default function PolicyBook() {
               <button className={full ? "rounded-lg p-2 text-white hover:bg-white/10 disabled:opacity-30" : "btn-ghost"} onClick={() => go(1)} disabled={atEnd} aria-label="Next page">
                 <ChevronRight size={20} />
               </button>
-              {single && (
+              <div className={`flex items-center gap-1 rounded-lg ${full ? "" : "ring-1 ring-slate-200"}`}>
                 <button
-                  className={full ? "rounded-lg p-2 text-white hover:bg-white/10" : "btn-ghost"}
-                  onClick={() => setZoom((z) => !z)}
-                  aria-label={zoom ? "Zoom out" : "Zoom in"}
+                  className={`rounded-lg p-2 disabled:opacity-30 ${full ? "text-white hover:bg-white/10" : "text-slate-600 hover:bg-slate-100"}`}
+                  onClick={() => setZoomAt((z) => Math.max(0, z - 1))}
+                  disabled={zoomAt === 0}
+                  aria-label="Zoom out"
                 >
-                  {zoom ? <ZoomOut size={18} /> : <ZoomIn size={18} />}
+                  <ZoomOut size={18} />
                 </button>
-              )}
+                <span className={`w-12 text-center text-xs font-semibold tabular-nums ${full ? "text-slate-300" : "text-slate-600"}`}>
+                  {Math.round(zoom * 100)}%
+                </span>
+                <button
+                  className={`rounded-lg p-2 disabled:opacity-30 ${full ? "text-white hover:bg-white/10" : "text-slate-600 hover:bg-slate-100"}`}
+                  onClick={() => setZoomAt((z) => Math.min(ZOOMS.length - 1, z + 1))}
+                  disabled={zoomAt === ZOOMS.length - 1}
+                  aria-label="Zoom in"
+                >
+                  <ZoomIn size={18} />
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -258,9 +275,17 @@ function Face({ src, w, h, back = false, flat = false }: { src?: string; w: numb
       style={{
         width: w, height: h, backfaceVisibility: "hidden",
         transform: back ? "rotateY(180deg)" : undefined,
-        boxShadow: flat ? undefined : back ? "inset -10px 0 14px -10px rgba(0,0,0,.25)" : "inset 10px 0 14px -10px rgba(0,0,0,.25)",
       }}
     >
+      {/* The page curving into the spine: darker at the fold, fading out across the page. */}
+      {!flat && (
+        <div
+          className="pointer-events-none absolute inset-0 z-10"
+          style={{
+            background: `linear-gradient(${back ? 270 : 90}deg, rgba(0,0,0,.28) 0%, rgba(0,0,0,.10) 2.5%, rgba(0,0,0,.03) 7%, transparent 14%, transparent 94%, rgba(0,0,0,.04) 100%)`,
+          }}
+        />
+      )}
       {src === "inside" || src === "endpaper" ? (
         // The inside of a cover: plain paper.
         <div className="flex h-full w-full items-end justify-center bg-[#f7f5f0] p-[8%]">
@@ -340,5 +365,28 @@ function Cover({ w, h, flat = false }: { w: number; h: number; flat?: boolean })
       </div>
       <p className="uppercase text-stone-400" style={{ fontSize: 3.2 * u, letterSpacing: "0.25em" }}>10 Minute School</p>
     </div>
+  );
+}
+
+/**
+ * The pages stacked under the open book on one side: thin offset edges that read as paper, and the
+ * book's shadow on the desk. `depth` is how many edges show (more pages → thicker).
+ */
+function PageStack({ side, w, h, depth }: { side: "left" | "right"; w: number; h: number; depth: number }) {
+  const dir = side === "left" ? -1 : 1;
+  const edges = Array.from({ length: depth }, (_, i) => {
+    const x = dir * (i + 1) * 1.5;
+    const y = (i + 1) * 1.2;
+    return `${x}px ${y}px 0 -0.5px #fbfaf7, ${x}px ${y}px 0 0 #d8d2c8`;
+  });
+  return (
+    <div
+      className="absolute top-0"
+      style={{
+        left: side === "left" ? 0 : "50%", width: w, height: h, background: "#fbfaf7",
+        borderRadius: side === "left" ? "3px 0 0 3px" : "0 3px 3px 0",
+        boxShadow: [...edges, `${dir * 10}px 22px 40px -14px rgba(0,0,0,.45)`].join(", "),
+      }}
+    />
   );
 }
