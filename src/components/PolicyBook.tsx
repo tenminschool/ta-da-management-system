@@ -279,28 +279,37 @@ function Face({ src, w, h, back = false, flat = false }: { src?: string; w: numb
 
 const COVER_BG = "linear-gradient(135deg, #1c1917 0%, #292524 55%, #0c0a09 100%)";
 
-/** The back cover: the same dark board as the front, seen when the book is closed at the end. */
+/**
+ * The back cover, laid out like the front: logo at the top, "Thank You" in the middle, and who to
+ * ask about the policy, seen when the book is closed at the end.
+ */
 function BackCover({ w, h, turned, flat }: { w: number; h: number; turned: boolean; flat: boolean }) {
-  const u = w / 100;
+  const u = w / 100; // sizes scale with the page
   return (
     <div
-      className={`absolute inset-0 flex flex-col items-center justify-end overflow-hidden text-white ${turned ? "rounded-l-md" : "rounded-md"}`}
+      className={`absolute inset-0 flex flex-col items-center justify-between overflow-hidden text-white ${flat ? "rounded-md" : "rounded-l-md"}`}
       style={{
         width: w, height: h, backfaceVisibility: "hidden", padding: `${12 * u}px ${9 * u}px`,
         transform: turned ? "rotateY(180deg)" : undefined,
         background: COVER_BG,
-        boxShadow: flat ? undefined : "inset -6px 0 10px -4px rgba(0,0,0,.6)",
+        boxShadow: flat ? undefined : "inset -6px 0 10px -4px rgba(0,0,0,.6), inset 1px 0 0 rgba(255,255,255,.06)",
       }}
     >
       {/* Spine edge, on the right once the book is closed face down */}
       {!flat && <div className="absolute inset-y-0 right-0" style={{ width: 3 * u, background: "linear-gradient(270deg, rgba(0,0,0,.5), transparent)" }} />}
-      <img src="/logo.png" alt="" draggable={false} className="pointer-events-none rounded-lg opacity-80" style={{ width: 10 * u, height: 10 * u }} />
-      <div className="mt-[5%] h-px bg-amber-300/50" style={{ width: 20 * u }} />
-      <p className="mt-[5%] text-center uppercase text-stone-400" style={{ fontSize: 2.8 * u, letterSpacing: "0.22em", lineHeight: 1.6 }}>
-        10 Minute School
-        <br />
-        <span className="normal-case tracking-normal text-stone-500" style={{ fontSize: 2.8 * u }}>For reading only</span>
-      </p>
+      <img src="/logo.png" alt="" draggable={false} className="pointer-events-none rounded-xl" style={{ width: 18 * u, height: 18 * u }} />
+      <div className="text-center">
+        <div className="mx-auto mb-[6%] h-px bg-amber-300/60" style={{ width: 30 * u }} />
+        <h2 className="font-bold tracking-tight" style={{ fontSize: 13 * u, lineHeight: 1.05 }}>Thank You</h2>
+        <p className="mt-[4%] uppercase text-amber-200/80" style={{ fontSize: 3.6 * u, letterSpacing: "0.3em" }}>The End</p>
+        <div className="mx-auto mt-[6%] h-px bg-amber-300/60" style={{ width: 30 * u }} />
+        <p className="mx-auto mt-[8%] text-stone-300" style={{ fontSize: 4 * u, lineHeight: 1.45, maxWidth: 70 * u }}>
+          If you have any query, please reach out to the
+          <br />
+          <span className="font-semibold text-white">HR &amp; Admin Department</span>.
+        </p>
+      </div>
+      <p className="uppercase text-stone-400" style={{ fontSize: 3.2 * u, letterSpacing: "0.25em" }}>10 Minute School</p>
     </div>
   );
 }
