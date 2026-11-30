@@ -47,9 +47,16 @@ export default function Dashboard({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-lg font-bold text-slate-900 sm:text-xl">
-          Hello, {user.name}
-        </h1>
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+          <h1 className="text-lg font-bold text-slate-900 sm:text-xl">
+            Hello, {user.name}
+          </h1>
+          {(user.band || user.gender) && (
+            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">
+              {[user.band ? `Band ${user.band}` : "", user.gender].filter(Boolean).join(" · ")}
+            </span>
+          )}
+        </div>
         <p className="mt-1 text-sm text-slate-500">
           {[user.designation, user.workplace, user.department].filter(Boolean).join(" · ")}
         </p>

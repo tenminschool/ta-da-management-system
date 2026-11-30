@@ -321,16 +321,18 @@ export default function App() {
           </span>
         </div>
 
+        {/* Inside HQ (?source=hq) the host shows who is signed in, so the account menu is hidden;
+            the band and gender appear beside the greeting on the dashboard instead. */}
+        {!HOST_OWNS_SESSION && (
         <UserMenu
           name={tenmsUser?.name || user.name}
           email={user.email}
           subtitle={[user.band ? `Band ${user.band}` : "", user.gender].filter(Boolean).join(" · ") || undefined}
           details={[user.designation, user.workplace, user.department].filter(Boolean) as string[]}
           picture={user.picture}
-          // The host owns the session when this panel is embedded — signing
-          // out here would strand the two out of step.
-          onSignOut={HOST_OWNS_SESSION ? undefined : () => void signOut()}
+          onSignOut={() => void signOut()}
         />
+        )}
       </header>
 
       <div className="flex min-h-0 flex-1">
