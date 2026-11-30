@@ -226,3 +226,9 @@ input[type="time"] {
     break-inside: avoid;
   }
 }
+
+/* Policy Book, one page at a time: the new page slides in like a turned sheet. */
+@keyframes pageIn {
+  from { opacity: 0; transform: translateX(14px) scale(.985); }
+  to { opacity: 1; transform: none; }
+}

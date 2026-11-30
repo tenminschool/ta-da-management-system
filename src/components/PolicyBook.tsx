@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Maximize2, Minimize2, ZoomIn, ZoomOut } from "lucide-react";
 import { getToken } from "../api.js";
 import { Card, Notice, Spinner } from "./ui.js";
 
@@ -13,7 +13,6 @@ export default function PolicyBook() {
   const [ratio, setRatio] = useState(1.414);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [flipped, setFlipped] = useState(0); // how many leaves have been turned
   const [width, setWidth] = useState(0);
   const box = useRef<HTMLDivElement>(null);
 
@@ -36,12 +35,13 @@ export default function PolicyBook() {
           const page = await doc.getPage(n);
           const base = page.getViewport({ scale: 1 });
           if (n === 1) setRatio(base.height / base.width);
-          const viewport = page.getViewport({ scale: 900 / base.width });
+          // Drawn wide enough to stay sharp on a large or high-density screen.
+          const viewport = page.getViewport({ scale: 1500 / base.width });
           const canvas = document.createElement("canvas");
           canvas.width = viewport.width;
           canvas.height = viewport.height;
           await page.render({ canvasContext: canvas.getContext("2d")!, viewport, canvas }).promise;
-          out.push(canvas.toDataURL("image/jpeg", 0.85));
+          out.push(canvas.toDataURL("image/jpeg", 0.82));
           if (dead) return;
           if (n <= 2 || n === doc.numPages) setPages([...out]);
         }
@@ -58,17 +58,55 @@ export default function PolicyBook() {
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    const measure = () => setWidth(el.clientWidth);
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
-    setWidth(el.clientWidth);
+    measure();
     return () => ro.disconnect();
   }, [pages.length > 0]);
 
-  // The book opens on a drawn cover; its back is the inside cover, so the PDF's first page lands
-  // on the right once the cover is turned. Faces 0 and 1 are those two, face k ≥ 2 is PDF page k − 1.
-  const faces: (string | "cover" | "inside")[] = ["cover", "inside", ...pages];
-  const leaves = Math.ceil(faces.length / 2);
-  const go = (d: number) => setFlipped((f) => Math.max(0, Math.min(leaves, f + d)));
+  // Full screen: the book fills the screen. Not every phone browser allows it, so the button only
+  // shows where it works.
+  const [full, setFull] = useState(false);
+  const canFull = typeof document !== "undefined" && !!document.documentElement.requestFullscreen;
+  useEffect(() => {
+    const on = () => setFull(!!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", on);
+    return () => document.removeEventListener("fullscreenchange", on);
+  }, []);
+  const toggleFull = () => {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void shell.current?.requestFullscreen().catch(() => {});
+  };
+  const shell = useRef<HTMLDivElement>(null);
+  const [vh, setVh] = useState(typeof window !== "undefined" ? window.innerHeight : 800);
+  useEffect(() => {
+    const on = () => setVh(window.innerHeight);
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+
+  // A narrow screen reads one page at a time; a wide one gets the two-page book.
+  const single = width > 0 && width < 700;
+
+  // The two-page book. Faces 0–1 are the front cover and its inside; PDF page n is face n + 1. It
+  // ends on the inside of the back cover and the back cover itself, so the closed book shows a back.
+  const faces: string[] = ["cover", "inside", ...pages];
+  if (faces.length % 2 === 1) faces.push("blank");
+  faces.push("endpaper", "back");
+  const leaves = faces.length / 2;
+
+  // One page at a time: front cover, every PDF page, back cover.
+  const sheets = ["cover", ...pages, "back"];
+
+  const [flipped, setFlipped] = useState(0); // two-page book: leaves turned
+  const [index, setIndex] = useState(0); // one page at a time: the sheet shown
+  // One page at a time on a phone, an A4 page is small text; zoom doubles it and the reader scrolls around it.
+  const [zoom, setZoom] = useState(false);
+  const go = (d: number) =>
+    single
+      ? setIndex((i) => Math.max(0, Math.min(sheets.length - 1, i + d)))
+      : setFlipped((f) => Math.max(0, Math.min(leaves, f + d)));
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -77,67 +115,132 @@ export default function PolicyBook() {
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [leaves]);
+  }, [leaves, single, sheets.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const pageW = Math.max(120, Math.min(520, width / 2 - 8));
+  // Sizes. In full screen the book fits the screen's height; otherwise it fills the width.
+  const fitH = (full ? vh - 110 : Infinity) / ratio;
+  const pageW = single
+    ? Math.max(160, Math.min(width, fitH))
+    : Math.max(160, Math.min(760, width / 2 - 8, fitH));
   const pageH = pageW * ratio;
-  // Closed, the cover sits centred; once every leaf is turned the back cover does.
+  // Closed, the front cover sits centred; once every leaf is turned the back cover does.
   const shift = flipped === 0 ? -pageW / 2 : flipped === leaves ? pageW / 2 : 0;
 
-  // On an open spread the left face is flipped*2 − 1 and the right one flipped*2; PDF page = face − 1.
-  const shown = [flipped * 2 - 2, flipped * 2 - 1].filter((n) => n >= 1 && n <= pages.length);
-  const label = flipped === 0
-    ? "Cover"
-    : !shown.length
+  const pageLabel = (face: string) => {
+    const n = faces.indexOf(face);
+    return n >= 2 && n - 1 <= pages.length ? n - 1 : 0;
+  };
+  let label: string;
+  if (single) {
+    label = index === 0 ? "Front cover" : index === sheets.length - 1 ? "Back cover" : `Page ${index} of ${pages.length}`;
+  } else if (flipped === 0) {
+    label = "Front cover";
+  } else if (flipped === leaves) {
+    label = "Back cover";
+  } else {
+    const shown = [faces[flipped * 2 - 1], faces[flipped * 2]].map(pageLabel).filter(Boolean);
+    label = !shown.length
       ? "Inside cover"
       : `${shown.length > 1 ? `Pages ${shown[0]}–${shown[1]}` : `Page ${shown[0]}`} of ${pages.length}`;
+  }
+  const atStart = single ? index === 0 : flipped === 0;
+  const atEnd = single ? index === sheets.length - 1 : flipped === leaves;
 
   return (
     <div className="space-y-4">
-      <Card title="Policy Book" subtitle="Turn the pages with the arrows, the arrow keys, or by clicking a page. For reading only.">
+      <Card
+        title="Policy Book"
+        subtitle="Turn the pages with the arrows, the arrow keys, or by tapping a page. For reading only."
+        actions={canFull && pages.length > 0 ? (
+          <button className="btn-ghost !px-3 !py-1.5 text-xs" onClick={toggleFull}>
+            <Maximize2 size={14} /> Full screen
+          </button>
+        ) : undefined}
+      >
         {error && <Notice tone="error" items={[error]} />}
         {loading && pages.length === 0 && <Spinner />}
         {pages.length > 0 && (
           <div
-            ref={box}
-            className="select-none overflow-hidden py-4 print:hidden"
+            ref={shell}
+            className={`select-none print:hidden ${full ? "flex flex-col justify-center bg-slate-900 px-4" : "-mx-2 sm:mx-0"}`}
             onContextMenu={(e) => e.preventDefault()}
           >
-            <div
-              className="relative mx-auto transition-transform duration-700 ease-in-out"
-              style={{ width: pageW * 2, height: pageH, perspective: 2200, transform: `translateX(${shift}px)` }}
-            >
-              <div className="absolute inset-y-0 left-1/2 right-0 rounded-r-md shadow-xl" style={{ background: "#fff" }} />
-              {Array.from({ length: leaves }, (_, i) => {
-                const turned = i < flipped;
-                const front = faces[i * 2];
-                const back = faces[i * 2 + 1];
-                return (
-                  <div
-                    key={i}
-                    className="absolute top-0 cursor-pointer"
-                    style={{
-                      left: "50%", width: pageW, height: pageH, transformOrigin: "left center",
-                      transformStyle: "preserve-3d", transition: "transform 0.9s cubic-bezier(.45,.05,.25,1)",
-                      transform: turned ? "rotateY(-180deg)" : "rotateY(0deg)",
-                      zIndex: turned ? i : leaves - i,
-                    }}
-                    onClick={() => go(turned ? -1 : 1)}
-                  >
-                    <Face src={front} w={pageW} h={pageH} />
-                    <Face src={back} w={pageW} h={pageH} back />
+            {full && (
+              <button
+                className="absolute right-4 top-4 z-10 flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20"
+                onClick={toggleFull}
+              >
+                <Minimize2 size={14} /> Exit full screen
+              </button>
+            )}
+            <div ref={box} className="overflow-hidden py-3">
+              {single ? (
+                zoom ? (
+                  // Zoomed: twice the size, scrolled with a finger; the arrows still turn pages.
+                  <div className="overflow-auto rounded-md shadow-xl" style={{ height: Math.min(pageH, vh * 0.75) }}>
+                    <div className="relative" style={{ width: pageW * 2, height: pageH * 2 }}>
+                      <Face src={sheets[index]} w={pageW * 2} h={pageH * 2} flat />
+                    </div>
                   </div>
-                );
-              })}
+                ) : (
+                // One page at a time; tap the right two-thirds for the next page, the left third to go back.
+                <div className="relative mx-auto" style={{ width: pageW, height: pageH }}>
+                  <div
+                    key={index}
+                    className="absolute inset-0 animate-[pageIn_.35s_ease-out] overflow-hidden rounded-md shadow-xl"
+                    onClick={(e) => {
+                      const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                      go(e.clientX - r.left < r.width / 3 ? -1 : 1);
+                    }}
+                  >
+                    <Face src={sheets[index]} w={pageW} h={pageH} flat />
+                  </div>
+                </div>
+                )
+              ) : (
+                <div
+                  className="relative mx-auto transition-transform duration-700 ease-in-out"
+                  style={{ width: pageW * 2, height: pageH, perspective: 2600, transform: `translateX(${shift}px)` }}
+                >
+                  {Array.from({ length: leaves }, (_, i) => {
+                    const turned = i < flipped;
+                    return (
+                      <div
+                        key={i}
+                        className="absolute top-0 cursor-pointer"
+                        style={{
+                          left: "50%", width: pageW, height: pageH, transformOrigin: "left center",
+                          transformStyle: "preserve-3d", transition: "transform 0.9s cubic-bezier(.45,.05,.25,1)",
+                          transform: turned ? "rotateY(-180deg)" : "rotateY(0deg)",
+                          zIndex: turned ? i : leaves - i,
+                        }}
+                        onClick={() => go(turned ? -1 : 1)}
+                      >
+                        <Face src={faces[i * 2]} w={pageW} h={pageH} />
+                        <Face src={faces[i * 2 + 1]} w={pageW} h={pageH} back />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-            <div className="mt-5 flex items-center justify-center gap-4">
-              <button className="btn-ghost" onClick={() => go(-1)} disabled={flipped === 0} aria-label="Previous page">
-                <ChevronLeft size={18} />
+            <div className="mt-3 flex items-center justify-center gap-4">
+              <button className={full ? "rounded-lg p-2 text-white hover:bg-white/10 disabled:opacity-30" : "btn-ghost"} onClick={() => go(-1)} disabled={atStart} aria-label="Previous page">
+                <ChevronLeft size={20} />
               </button>
-              <span className="min-w-40 text-center text-sm text-slate-500">{label}</span>
-              <button className="btn-ghost" onClick={() => go(1)} disabled={flipped === leaves} aria-label="Next page">
-                <ChevronRight size={18} />
+              <span className={`min-w-28 text-center text-sm ${full ? "text-slate-300" : "text-slate-500"}`}>{label}</span>
+              <button className={full ? "rounded-lg p-2 text-white hover:bg-white/10 disabled:opacity-30" : "btn-ghost"} onClick={() => go(1)} disabled={atEnd} aria-label="Next page">
+                <ChevronRight size={20} />
               </button>
+              {single && (
+                <button
+                  className={full ? "rounded-lg p-2 text-white hover:bg-white/10" : "btn-ghost"}
+                  onClick={() => setZoom((z) => !z)}
+                  aria-label={zoom ? "Zoom out" : "Zoom in"}
+                >
+                  {zoom ? <ZoomOut size={18} /> : <ZoomIn size={18} />}
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -146,23 +249,27 @@ export default function PolicyBook() {
   );
 }
 
-function Face({ src, w, h, back = false }: { src?: string; w: number; h: number; back?: boolean }) {
-  if (src === "cover") return <Cover w={w} h={h} />;
+function Face({ src, w, h, back = false, flat = false }: { src?: string; w: number; h: number; back?: boolean; flat?: boolean }) {
+  if (src === "cover") return <Cover w={w} h={h} flat={flat} />;
+  if (src === "back") return <BackCover w={w} h={h} turned={back} flat={flat} />;
   return (
     <div
       className="absolute inset-0 overflow-hidden bg-white"
       style={{
         width: w, height: h, backfaceVisibility: "hidden",
         transform: back ? "rotateY(180deg)" : undefined,
-        boxShadow: back ? "inset -10px 0 14px -10px rgba(0,0,0,.25)" : "inset 10px 0 14px -10px rgba(0,0,0,.25)",
+        boxShadow: flat ? undefined : back ? "inset -10px 0 14px -10px rgba(0,0,0,.25)" : "inset 10px 0 14px -10px rgba(0,0,0,.25)",
       }}
     >
-      {src === "inside" ? (
+      {src === "inside" || src === "endpaper" ? (
+        // The inside of a cover: plain paper.
         <div className="flex h-full w-full items-end justify-center bg-[#f7f5f0] p-[8%]">
           <p className="text-center text-slate-400" style={{ fontSize: Math.max(9, w / 40) }}>
             For reading only · 10 Minute School
           </p>
         </div>
+      ) : src === "blank" ? (
+        <div className="h-full w-full bg-white" />
       ) : (
         src && <img src={src} alt="" draggable={false} className="pointer-events-none h-full w-full object-fill" />
       )}
@@ -170,20 +277,48 @@ function Face({ src, w, h, back = false }: { src?: string; w: number; h: number;
   );
 }
 
+const COVER_BG = "linear-gradient(135deg, #1c1917 0%, #292524 55%, #0c0a09 100%)";
+
+/** The back cover: the same dark board as the front, seen when the book is closed at the end. */
+function BackCover({ w, h, turned, flat }: { w: number; h: number; turned: boolean; flat: boolean }) {
+  const u = w / 100;
+  return (
+    <div
+      className={`absolute inset-0 flex flex-col items-center justify-end overflow-hidden text-white ${turned ? "rounded-l-md" : "rounded-md"}`}
+      style={{
+        width: w, height: h, backfaceVisibility: "hidden", padding: `${12 * u}px ${9 * u}px`,
+        transform: turned ? "rotateY(180deg)" : undefined,
+        background: COVER_BG,
+        boxShadow: flat ? undefined : "inset -6px 0 10px -4px rgba(0,0,0,.6)",
+      }}
+    >
+      {/* Spine edge, on the right once the book is closed face down */}
+      {!flat && <div className="absolute inset-y-0 right-0" style={{ width: 3 * u, background: "linear-gradient(270deg, rgba(0,0,0,.5), transparent)" }} />}
+      <img src="/logo.png" alt="" draggable={false} className="pointer-events-none rounded-lg opacity-80" style={{ width: 10 * u, height: 10 * u }} />
+      <div className="mt-[5%] h-px bg-amber-300/50" style={{ width: 20 * u }} />
+      <p className="mt-[5%] text-center uppercase text-stone-400" style={{ fontSize: 2.8 * u, letterSpacing: "0.22em", lineHeight: 1.6 }}>
+        10 Minute School
+        <br />
+        <span className="normal-case tracking-normal text-stone-500" style={{ fontSize: 2.8 * u }}>For reading only</span>
+      </p>
+    </div>
+  );
+}
+
 /** The front cover, drawn rather than taken from the PDF, so the book always opens on a title. */
-function Cover({ w, h }: { w: number; h: number }) {
+function Cover({ w, h, flat = false }: { w: number; h: number; flat?: boolean }) {
   const u = w / 100; // sizes scale with the page
   return (
     <div
-      className="absolute inset-0 flex flex-col items-center justify-between overflow-hidden rounded-r-md text-white"
+      className={`absolute inset-0 flex flex-col items-center justify-between overflow-hidden text-white ${flat ? "rounded-md" : "rounded-r-md"}`}
       style={{
         width: w, height: h, backfaceVisibility: "hidden", padding: `${12 * u}px ${9 * u}px`,
-        background: "linear-gradient(135deg, #1c1917 0%, #292524 55%, #0c0a09 100%)",
-        boxShadow: "inset 6px 0 10px -4px rgba(0,0,0,.6), inset -1px 0 0 rgba(255,255,255,.06)",
+        background: COVER_BG,
+        boxShadow: flat ? undefined : "inset 6px 0 10px -4px rgba(0,0,0,.6), inset -1px 0 0 rgba(255,255,255,.06)",
       }}
     >
       {/* Spine edge */}
-      <div className="absolute inset-y-0 left-0" style={{ width: 3 * u, background: "linear-gradient(90deg, rgba(0,0,0,.5), transparent)" }} />
+      {!flat && <div className="absolute inset-y-0 left-0" style={{ width: 3 * u, background: "linear-gradient(90deg, rgba(0,0,0,.5), transparent)" }} />}
       <img src="/logo.png" alt="" draggable={false} className="pointer-events-none rounded-xl" style={{ width: 18 * u, height: 18 * u }} />
       <div className="text-center">
         <div className="mx-auto mb-[6%] h-px bg-amber-300/60" style={{ width: 30 * u }} />
