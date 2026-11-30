@@ -518,20 +518,9 @@ async function policyBookCall(method: "GET" | "POST" | "DELETE", file?: File): P
   return body;
 }
 
-/**
- * The Policy Book: an admin uploads the PDF here. The older way, a Google Drive link in
- * POLICY_BOOK_URL, still works as a fallback when nothing is uploaded.
- */
-function PolicyBookLink({
-  rows, cols, onSaved,
-}: { rows: Record<string, string>[]; cols: string[]; onSaved: (rows: Record<string, string>[]) => void }) {
-  const KEY = "POLICY_BOOK_URL";
-  const current = rows.find((r) => r.key === KEY)?.value ?? "";
-  const [value, setValue] = useState(current);
-  const [busy, setBusy] = useState(false);
+/** The Policy Book: an admin uploads the PDF here; everyone reads it under Policy Book. */
+function PolicyBookUpload() {
   const [error, setError] = useState("");
-  const [saved, setSaved] = useState(false);
-
   const [file, setFile] = useState<PolicyBookFile | null>(null);
   const [fileBusy, setFileBusy] = useState(false);
   const [fileNote, setFileNote] = useState("");
@@ -566,7 +555,7 @@ function PolicyBookLink({
     try {
       await policyBookCall("DELETE");
       setFile(null);
-      setFileNote(current ? "Removed — the Drive link below is used again." : "Removed.");
+      setFileNote("Removed.");
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -574,34 +563,15 @@ function PolicyBookLink({
     }
   }
 
-  async function save() {
-    const link = value.trim();
-    if (link && !/^https:\/\/(drive|docs)\.google\.com\//.test(link)) {
-      setError("Paste a Google Drive link (https://drive.google.com/file/d/…).");
-      return;
-    }
-    setBusy(true);
-    setError("");
-    setSaved(false);
-    const row = rows.find((r) => r.key === KEY);
-    const updated = row
-      ? rows.map((r) => (r === row ? { ...r, value: link } : r))
-      : [...rows, { key: KEY, value: link, description: "Google Drive link of the Policy Book PDF.", effective_from: new Date().toISOString().slice(0, 10) }];
-    try {
-      await api.saveTab("Config", updated.map((r) => Object.fromEntries(cols.map((c) => [c, r[c] ?? ""]))));
-      onSaved(updated);
-      setSaved(true);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
+  const picker = (
+    <input type="file" accept="application/pdf" className="hidden" disabled={fileBusy}
+      onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} />
+  );
 
   return (
     <Card
       title="Policy Book"
-      subtitle="Upload the Policy Book PDF. Only people signed in to this app can read it — the file can stay restricted to 10 Minute School in Drive. Everyone sees it under Policy Book in the sidebar, as pages they can turn — no download."
+      subtitle="Upload the Policy Book PDF (up to 20 MB). Only people signed in to this app can read it. Everyone sees it under Policy Book in the sidebar, as pages they can turn — no download."
     >
       {error && <div className="mb-3"><Notice tone="error" items={[error]} /></div>}
       {fileNote && <div className="mb-3"><Notice tone="info" items={[fileNote]} /></div>}
@@ -618,8 +588,7 @@ function PolicyBookLink({
           </div>
           <label className="btn-ghost cursor-pointer">
             {fileBusy ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />} Replace
-            <input type="file" accept="application/pdf" className="hidden" disabled={fileBusy}
-              onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} />
+            {picker}
           </label>
           <button className="flex size-9 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"
             aria-label="Remove the uploaded Policy Book" disabled={fileBusy} onClick={() => void removeFile()}>
@@ -629,27 +598,9 @@ function PolicyBookLink({
       ) : (
         <label className="btn-primary inline-flex cursor-pointer">
           {fileBusy ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />} Upload PDF
-          <input type="file" accept="application/pdf" className="hidden" disabled={fileBusy}
-            onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} />
+          {picker}
         </label>
       )}
-
-      <p className="mb-1.5 mt-5 text-xs font-semibold uppercase tracking-wide text-slate-400">
-        Or a Google Drive link{file ? " (not used while a PDF is uploaded)" : ""}
-      </p>
-      <p className="mb-2 text-xs text-slate-500">Only works if the file is shared as “Anyone with the link can view”.</p>
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          className="field min-w-0 flex-1"
-          placeholder="https://drive.google.com/file/d/…/view"
-          value={value}
-          onChange={(e) => { setValue(e.target.value); setSaved(false); }}
-        />
-        <button className="btn-primary" disabled={busy || value.trim() === current} onClick={() => void save()}>
-          {busy ? <Loader2 size={16} className="animate-spin" /> : "Save"}
-        </button>
-        {saved && <span className="text-sm text-emerald-600">Saved</span>}
-      </div>
     </Card>
   );
 }
@@ -740,11 +691,7 @@ export default function AdminConfig({ canEditPolicy = true }: { canEditPolicy?: 
         />
       )}
       {canEditPolicy && headers.Config && (
-        <PolicyBookLink
-          rows={data.Config || []}
-          cols={headers.Config}
-          onSaved={(next) => setData((d) => ({ ...d, Config: next }))}
-        />
+        <PolicyBookUpload />
       )}
       {canEditPolicy && headers.Config && (
         <DeskMailRecipients
