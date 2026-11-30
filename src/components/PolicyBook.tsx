@@ -64,7 +64,10 @@ export default function PolicyBook() {
     return () => ro.disconnect();
   }, [pages.length > 0]);
 
-  const leaves = Math.ceil(pages.length / 2);
+  // The book opens on a drawn cover; its back is the inside cover, so the PDF's first page lands
+  // on the right once the cover is turned. Faces 0 and 1 are those two, face k ≥ 2 is PDF page k − 1.
+  const faces: (string | "cover" | "inside")[] = ["cover", "inside", ...pages];
+  const leaves = Math.ceil(faces.length / 2);
   const go = (d: number) => setFlipped((f) => Math.max(0, Math.min(leaves, f + d)));
 
   useEffect(() => {
@@ -81,8 +84,13 @@ export default function PolicyBook() {
   // Closed, the cover sits centred; once every leaf is turned the back cover does.
   const shift = flipped === 0 ? -pageW / 2 : flipped === leaves ? pageW / 2 : 0;
 
-  const first = flipped === 0 ? 1 : flipped * 2;
-  const label = flipped === 0 ? "Cover" : `Pages ${Math.min(first, pages.length)}–${Math.min(first + 1, pages.length)} of ${pages.length}`;
+  // On an open spread the left face is flipped*2 − 1 and the right one flipped*2; PDF page = face − 1.
+  const shown = [flipped * 2 - 2, flipped * 2 - 1].filter((n) => n >= 1 && n <= pages.length);
+  const label = flipped === 0
+    ? "Cover"
+    : !shown.length
+      ? "Inside cover"
+      : `${shown.length > 1 ? `Pages ${shown[0]}–${shown[1]}` : `Page ${shown[0]}`} of ${pages.length}`;
 
   return (
     <div className="space-y-4">
@@ -102,8 +110,8 @@ export default function PolicyBook() {
               <div className="absolute inset-y-0 left-1/2 right-0 rounded-r-md shadow-xl" style={{ background: "#fff" }} />
               {Array.from({ length: leaves }, (_, i) => {
                 const turned = i < flipped;
-                const front = pages[i * 2];
-                const back = pages[i * 2 + 1];
+                const front = faces[i * 2];
+                const back = faces[i * 2 + 1];
                 return (
                   <div
                     key={i}
@@ -139,6 +147,7 @@ export default function PolicyBook() {
 }
 
 function Face({ src, w, h, back = false }: { src?: string; w: number; h: number; back?: boolean }) {
+  if (src === "cover") return <Cover w={w} h={h} />;
   return (
     <div
       className="absolute inset-0 overflow-hidden bg-white"
@@ -148,7 +157,44 @@ function Face({ src, w, h, back = false }: { src?: string; w: number; h: number;
         boxShadow: back ? "inset -10px 0 14px -10px rgba(0,0,0,.25)" : "inset 10px 0 14px -10px rgba(0,0,0,.25)",
       }}
     >
-      {src && <img src={src} alt="" draggable={false} className="pointer-events-none h-full w-full object-fill" />}
+      {src === "inside" ? (
+        <div className="flex h-full w-full items-end justify-center bg-[#f7f5f0] p-[8%]">
+          <p className="text-center text-slate-400" style={{ fontSize: Math.max(9, w / 40) }}>
+            For reading only · 10 Minute School
+          </p>
+        </div>
+      ) : (
+        src && <img src={src} alt="" draggable={false} className="pointer-events-none h-full w-full object-fill" />
+      )}
+    </div>
+  );
+}
+
+/** The front cover, drawn rather than taken from the PDF, so the book always opens on a title. */
+function Cover({ w, h }: { w: number; h: number }) {
+  const u = w / 100; // sizes scale with the page
+  return (
+    <div
+      className="absolute inset-0 flex flex-col items-center justify-between overflow-hidden rounded-r-md text-white"
+      style={{
+        width: w, height: h, backfaceVisibility: "hidden", padding: `${12 * u}px ${9 * u}px`,
+        background: "linear-gradient(135deg, #1c1917 0%, #292524 55%, #0c0a09 100%)",
+        boxShadow: "inset 6px 0 10px -4px rgba(0,0,0,.6), inset -1px 0 0 rgba(255,255,255,.06)",
+      }}
+    >
+      {/* Spine edge */}
+      <div className="absolute inset-y-0 left-0" style={{ width: 3 * u, background: "linear-gradient(90deg, rgba(0,0,0,.5), transparent)" }} />
+      <img src="/logo.png" alt="" draggable={false} className="pointer-events-none rounded-xl" style={{ width: 18 * u, height: 18 * u }} />
+      <div className="text-center">
+        <div className="mx-auto mb-[6%] h-px bg-amber-300/60" style={{ width: 30 * u }} />
+        <h2 className="font-bold tracking-tight" style={{ fontSize: 13 * u, lineHeight: 1.05 }}>Policy Book</h2>
+        <p className="mt-[5%] text-stone-300" style={{ fontSize: 4.4 * u, lineHeight: 1.35 }}>
+          Transportation Allowance
+          <br />& Per-Diem
+        </p>
+        <div className="mx-auto mt-[6%] h-px bg-amber-300/60" style={{ width: 30 * u }} />
+      </div>
+      <p className="uppercase text-stone-400" style={{ fontSize: 3.2 * u, letterSpacing: "0.25em" }}>10 Minute School</p>
     </div>
   );
 }
