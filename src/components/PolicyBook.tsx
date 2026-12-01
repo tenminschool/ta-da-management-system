@@ -14,6 +14,7 @@ export default function PolicyBook() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [width, setWidth] = useState(0);
+  const [boxH, setBoxH] = useState(0); // the reading area's height (used in full screen)
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -58,7 +59,7 @@ export default function PolicyBook() {
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    const measure = () => setWidth(el.clientWidth);
+    const measure = () => { setWidth(el.clientWidth); setBoxH(el.clientHeight); };
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     measure();
@@ -151,10 +152,12 @@ export default function PolicyBook() {
   }, [leaves, single, sheets.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Sizes. In full screen the book fits the screen's height; otherwise it fills the width.
-  const fitH = (full ? vh - 110 : Infinity) / ratio;
+  // In full screen the book fills the space left after the controls — as big as it can be while the
+  // whole page stays visible. Elsewhere it fills the width, up to a comfortable reading size.
+  const fitH = full ? Math.max(0, boxH - 24) / ratio : Infinity;
   const pageW = zoom * (single
     ? Math.max(160, Math.min(width, fitH))
-    : Math.max(160, Math.min(760, width / 2 - 24, fitH)));
+    : Math.max(160, Math.min(full ? Infinity : 760, width / 2 - (full ? 8 : 24), fitH)));
   const pageH = pageW * ratio;
   // Closed, the front cover sits centred; once every leaf is turned the back cover does.
   const shift = flipped === 0 ? -pageW / 2 : flipped === leaves ? pageW / 2 : 0;
@@ -195,7 +198,7 @@ export default function PolicyBook() {
         {pages.length > 0 && (
           <div
             ref={shell}
-            className={`select-none print:hidden ${!full ? "-mx-2 sm:mx-0" : `flex flex-col justify-center bg-slate-900 px-4 ${native ? "relative" : "fixed inset-0 z-[100] overflow-auto py-14"}`}`}
+            className={`select-none print:hidden ${!full ? "-mx-2 sm:mx-0" : `flex flex-col bg-slate-900 px-3 pb-2 pt-12 ${native ? "relative h-full w-full" : "fixed inset-0 z-[100]"}`}`}
             onContextMenu={(e) => e.preventDefault()}
           >
             {full && (
@@ -209,8 +212,8 @@ export default function PolicyBook() {
             {/* The reading area: a warm "desk" the book lies on. Zoomed in, it scrolls. */}
             <div
               ref={box}
-              className={`rounded-xl py-6 ${full ? "" : "bg-[#efebe4]"} ${zoom > 1 ? "overflow-auto" : "overflow-hidden"}`}
-              style={zoom > 1 ? { maxHeight: full ? vh - 120 : vh * 0.8 } : undefined}
+              className={`rounded-xl ${full ? `min-h-0 flex-1 py-3 ${zoom > 1 ? "" : "flex flex-col justify-center"}` : "bg-[#efebe4] py-6"} ${zoom > 1 ? "overflow-auto" : "overflow-hidden"}`}
+              style={zoom > 1 && !full ? { maxHeight: vh * 0.8 } : undefined}
             >
               {single ? (
                 // One page at a time; tap the right two-thirds for the next page, the left third to go back
@@ -260,7 +263,7 @@ export default function PolicyBook() {
                 </div>
               )}
             </div>
-            <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+            <div className="mt-3 flex shrink-0 flex-wrap items-center justify-center gap-x-4 gap-y-2">
               <button className={full ? "rounded-lg p-2 text-white hover:bg-white/10 disabled:opacity-30" : "btn-ghost"} onClick={() => go(-1)} disabled={atStart} aria-label="Previous page">
                 <ChevronLeft size={20} />
               </button>
