@@ -70,7 +70,8 @@ function requireAuth(req: Request, res: Response, next: NextFunction): void {
   const header = req.headers.authorization;
   const session = verifyToken(header?.startsWith("Bearer ") ? header.slice(7) : undefined);
   if (!session) {
-    res.status(401).json({ error: "Please sign in again." });
+    // The code lets the browser tell this apart from a 401 about the 10MS token on a directory call.
+    res.status(401).json({ error: "Please sign in again.", code: "APP_SESSION" });
     return;
   }
   (req as AuthedRequest).session = session;
