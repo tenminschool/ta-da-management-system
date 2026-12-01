@@ -244,8 +244,10 @@ export interface Leg {
 export interface RequestDraft {
   requestId?: string;
   scope: Scope;
-  /** Inside-city: whether the trip starts from the office (their workstation) or from home. */
-  startFrom?: "office" | "home";
+  /** Inside-city: whether the trip starts from the office (their workstation), from home, or from some other place. */
+  startFrom?: "office" | "home" | "other";
+  /** Inside-city, when startFrom is "other": the name of the place the trip starts from. */
+  startPlace?: string;
   city: string;
   claimType: ClaimType;
   travelType: TravelType;

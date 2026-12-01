@@ -98,7 +98,7 @@ export default function NewRequest({
   // carried across so editing a date never wipes what has been typed, and any
   // extra hops added by hand are left alone at the end of the list.
   const implied = useMemo(() => impliedLegs(policy, draft, user.workplace || ""), [
-    policy, user.workplace, draft.startFrom, draft.scope, draft.fromDate, draft.toDate,
+    policy, user.workplace, draft.startFrom, draft.startPlace, draft.scope, draft.fromDate, draft.toDate,
     draft.city, draft.route, draft.destination, draft.destinationType, draft.tripDirection, draft.purpose,
   ]);
   const impliedKey = implied.map((l) => [l.travelDate, l.mode, l.travelFrom, l.travelTo].join("|")).join("\n");
@@ -470,7 +470,7 @@ function StepTravelType({
                 <Field label="Travelling from" required>
                   <select
                     className="field"
-                    value={draft.startFrom || "office"}
+                    value={draft.startFrom === "home" ? "home" : "office"}
                     onChange={(e) => {
                       const startFrom = e.target.value === "home" ? "home" : "office";
                       set({ startFrom, dhakaOffice: startFrom === "home" && route.from === "Dhaka" && route.to !== "Dhaka" ? "" : draft.dhakaOffice });
@@ -524,13 +524,28 @@ function StepTravelType({
                 <select
                   className="field"
                   value={draft.startFrom || "office"}
-                  onChange={(e) => set({ startFrom: e.target.value === "home" ? "home" : "office" })}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    set({ startFrom: v === "home" ? "home" : v === "other" ? "other" : "office", startPlace: v === "other" ? draft.startPlace || "" : "" });
+                  }}
                 >
                   <option value="office">Office{user.workplace ? ` — ${user.workplace}` : ""}</option>
                   <option value="home">Home</option>
+                  <option value="other">Others</option>
                 </select>
                 {draft.startFrom === "home" && <div className="mt-1.5"><HomeStart user={user} /></div>}
               </Field>
+              {draft.startFrom === "other" && (
+                <Field label="Place name" required>
+                  <input
+                    className="field"
+                    value={draft.startPlace || ""}
+                    maxLength={200}
+                    placeholder="Where are you travelling from?"
+                    onChange={(e) => set({ startPlace: e.target.value })}
+                  />
+                </Field>
+              )}
             </>
           )}
 

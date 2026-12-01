@@ -869,7 +869,8 @@ function normaliseDraft(raw: unknown): RequestDraft {
   return {
     requestId: d.requestId || "",
     scope: d.scope === "outside" ? "outside" : "inside",
-    startFrom: d.startFrom === "home" ? "home" : "office",
+    startFrom: d.startFrom === "home" ? "home" : d.startFrom === "other" && d.scope !== "outside" ? "other" : "office",
+    startPlace: d.startFrom === "other" ? String(d.startPlace || "").trim().slice(0, 200) : "",
     city: d.city || "",
     claimType: (["ta", "perdiem", "both"].includes(String(d.claimType)) ? d.claimType : "both") as RequestDraft["claimType"],
     travelType: d.travelType === "team" ? "team" : "individual",

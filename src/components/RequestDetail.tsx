@@ -149,7 +149,7 @@ export default function RequestDetail({
         </div>
         <div className="flex w-full gap-2 sm:w-auto">
           {detail.canEdit && (
-            <button className="btn-ghost flex-1 sm:flex-none" onClick={() => onEdit(toDraft(r), r.requestId)}>
+            <button className="btn-ghost flex-1 sm:flex-none" onClick={() => onEdit(toDraft(r, user.workplace || ""), r.requestId)}>
               <Pencil size={16} /> Edit & resubmit
             </button>
           )}
@@ -1229,12 +1229,19 @@ export function AdvanceModal({
 }
 
 /** Rebuilds an editable draft from a stored request, for "Edit & resubmit". */
-function toDraft(r: Detail["request"]): RequestDraft {
+function toDraft(r: Detail["request"], workplace = ""): RequestDraft {
+  // A claim does not store where the trip began; the first trip's start tells it apart. An
+  // inside-city trip that began somewhere other than home or the office was an "Others" start.
+  const first = String(r.legs?.[0]?.travelFrom || "").trim();
+  const norm = (v: string) => v.trim().toLowerCase();
+  const startFrom: RequestDraft["startFrom"] = norm(first) === "home" ? "home"
+    : r.scope === "inside" && first && ![norm(workplace || "HQ"), "hq", norm(r.city)].includes(norm(first)) ? "other"
+    : "office";
   return {
     requestId: r.requestId,
     scope: r.scope,
-    // A claim does not store where the trip began; the first trip's start tells it apart.
-    startFrom: String(r.legs?.[0]?.travelFrom || "").trim().toLowerCase() === "home" ? "home" : "office",
+    startFrom,
+    startPlace: startFrom === "other" ? first : "",
     city: r.city,
     claimType: r.claimType,
     travelType: r.travelType,
