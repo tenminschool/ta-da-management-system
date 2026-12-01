@@ -417,7 +417,11 @@ export function insidePerTravellerAmount(policy: Policy, hours: number, officeMe
 export function computeRequest(policy: Policy, rawDraft: RequestDraft, user: SessionUser): Computation {
   // Every claim is a reimbursement, outside city included: no company arrangement and no advance,
   // whatever an older draft or a hand-made request says.
-  const draft: RequestDraft = { ...rawDraft, arrangement: "self", advanceWanted: false, advanceType: "", advanceRequested: 0 };
+  // The claimant's bKash number is always the one on their employee profile; it is never typed in.
+  const draft: RequestDraft = {
+    ...rawDraft, arrangement: "self", advanceWanted: false, advanceType: "", advanceRequested: 0,
+    bkashNumber: user.accountNumber || "",
+  };
   const notes: string[] = [];
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -905,7 +909,9 @@ export function computeRequest(policy: Policy, rawDraft: RequestDraft, user: Ses
       };
       // Team travel is paid out separately, one number per traveller — the
       // claimant's own share plus everyone else's.
-      bkashOK("you", draft.bkashNumber);
+      if (!draft.bkashNumber) {
+        errors.push("Your bKash number is not on your employee profile. Please update the bKash number in your Employee Profile — you can't claim until it is there.");
+      } else bkashOK("you", draft.bkashNumber);
       if (draft.travelType === "team") {
         draft.teamMembers.forEach((m) => bkashOK(m.name || "your teammate", m.bkashNumber));
 

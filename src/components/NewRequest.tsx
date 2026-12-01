@@ -1786,48 +1786,19 @@ function StepDocuments({
   // back for anyone who genuinely wants to attach something anyway.
   const [showUploader, setShowUploader] = useState(needsReceipt);
 
-  // Whatever is on the employee record right now — starts open for editing
-  // until there is something saved, then locks so it reads as confirmed
-  // rather than as a field still waiting to be filled in.
-  const [savedBkash, setSavedBkash] = useState(user.accountNumber || "");
-  const [editingBkash, setEditingBkash] = useState(!savedBkash);
-
-
-  // Shared by the individual and team layouts — both ask for the submitter's
-  // own number, just inside a differently-titled card.
+  // The claimant is paid only to the bKash number on their employee profile. It is shown, never
+  // typed in; without one there, the claim can't go ahead until the profile is updated.
   function myBkashField(required: boolean) {
-    if (!editingBkash && savedBkash) {
-      return (
-        <Field label="Give your personal bKash number" required={required}>
-          <div className="field flex items-center justify-between gap-2">
-            <span className="font-mono text-slate-800">{savedBkash}</span>
-            <button type="button" className="shrink-0 text-xs font-semibold text-brand-600 hover:underline" onClick={() => setEditingBkash(true)}>
-              Edit
-            </button>
-          </div>
-        </Field>
-      );
-    }
     return (
-      <Field label="Give your personal bKash number" required={required} hint="11 digits starting with 01.">
-        {!user.accountNumber && (
-          <p className="mb-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-            Your bKash number is not on your 10 Minute School profile. Please update your bKash number from your
-            Employee Profile — until then, type it here for this claim.
+      <Field label="Your personal bKash number" required={required} hint="From your employee profile.">
+        {user.accountNumber ? (
+          <div className="field bg-slate-50 font-mono text-slate-800">{user.accountNumber}</div>
+        ) : (
+          <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            Your bKash number is not on your employee profile. Please update the bKash number in your
+            Employee Profile — you can't claim until it is there.
           </p>
         )}
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <input
-            className="field"
-            type="tel"
-            inputMode="numeric"
-            autoComplete="tel"
-            maxLength={14}
-            placeholder="01XXXXXXXXX"
-            value={draft.bkashNumber}
-            onChange={(e) => set({ bkashNumber: e.target.value })}
-          />
-        </div>
       </Field>
     );
   }
