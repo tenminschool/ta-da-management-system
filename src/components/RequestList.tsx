@@ -5,6 +5,7 @@ import { STATUS_GROUPS, STATUS_LABEL, type StatusGroup } from "../../shared/type
 import { downloadCSV } from "../lib/csv.js";
 import { Card, Empty, Money, Notice, ProgressBar, SearchInput, Spinner, StatusBadge } from "./ui.js";
 import PaymentReconcileModal from "./PaymentReconcile.js";
+import { shownRequestId } from "../lib/requestId";
 
 export default function RequestList({
   scope, title, subtitle, onOpen, refreshKey, showEmployee = true, showFilters = false,
@@ -296,7 +297,7 @@ export default function RequestList({
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <span className="font-mono text-xs font-semibold text-slate-700">{r.requestId}</span>
+                        <span className="font-mono text-xs font-semibold text-slate-700">{shownRequestId(r.requestId)}</span>
                         {r.isMine && <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">YOU</span>}
                         {r.groupId && <span className="ml-1.5 rounded bg-sky-50 px-1.5 py-0.5 text-[10px] font-bold text-sky-700 ring-1 ring-sky-200">GROUP CLAIM</span>}
                         {showEmployee && (
@@ -365,7 +366,7 @@ export default function RequestList({
                         </td>
                       )}
                       <td className="px-3 py-3">
-                        <span className="font-mono text-xs font-semibold text-slate-700">{r.requestId}</span>
+                        <span className="font-mono text-xs font-semibold text-slate-700">{shownRequestId(r.requestId)}</span>
                         {r.isMine && <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">YOU</span>}
                         {r.groupId && <span className="ml-1.5 rounded bg-sky-50 px-1.5 py-0.5 text-[10px] font-bold text-sky-700 ring-1 ring-sky-200">GROUP CLAIM</span>}
                         <span className="mt-0.5 block text-xs text-slate-400">{r.fromDate}</span>
