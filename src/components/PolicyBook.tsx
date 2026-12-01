@@ -65,18 +65,49 @@ export default function PolicyBook() {
     return () => ro.disconnect();
   }, [pages.length > 0]);
 
-  // Full screen: the book fills the screen. Not every phone browser allows it, so the button only
-  // shows where it works.
+  // Full screen: the book fills the screen. The browser's own full screen is tried first; where it
+  // is refused — inside HQ's frame unless HQ allows it, or on an iPhone — the book fills the whole
+  // window (or the whole HQ panel) instead, so the button always does something.
   const [full, setFull] = useState(false);
-  const canFull = typeof document !== "undefined" && !!document.documentElement.requestFullscreen;
+  const [native, setNative] = useState(false);
   useEffect(() => {
-    const on = () => setFull(!!document.fullscreenElement);
+    const on = () => {
+      if (document.fullscreenElement) return;
+      // Left the browser's full screen (Esc or the browser's own control).
+      setNative(false);
+      setFull(false);
+    };
     document.addEventListener("fullscreenchange", on);
     return () => document.removeEventListener("fullscreenchange", on);
   }, []);
-  const toggleFull = () => {
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else void shell.current?.requestFullscreen().catch(() => {});
+  useEffect(() => {
+    if (!full || native) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setFull(false); };
+    window.addEventListener("keydown", esc);
+    // The page underneath must not scroll while the book covers it.
+    const before = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { window.removeEventListener("keydown", esc); document.body.style.overflow = before; };
+  }, [full, native]);
+  const toggleFull = async () => {
+    if (full) {
+      if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
+      setNative(false);
+      setFull(false);
+      return;
+    }
+    if (document.fullscreenEnabled && shell.current?.requestFullscreen) {
+      try {
+        await shell.current.requestFullscreen();
+        setNative(true);
+        setFull(true);
+        return;
+      } catch {
+        /* refused: fall back to filling the window */
+      }
+    }
+    setNative(false);
+    setFull(true);
   };
   const shell = useRef<HTMLDivElement>(null);
   const [vh, setVh] = useState(typeof window !== "undefined" ? window.innerHeight : 800);
@@ -153,8 +184,8 @@ export default function PolicyBook() {
       <Card
         title="Policy Book"
         subtitle="Turn the pages with the arrows, the arrow keys, or by tapping a page. For reading only."
-        actions={canFull && pages.length > 0 ? (
-          <button className="btn-ghost !px-3 !py-1.5 text-xs" onClick={toggleFull}>
+        actions={pages.length > 0 ? (
+          <button className="btn-ghost !px-3 !py-1.5 text-xs" onClick={() => void toggleFull()}>
             <Maximize2 size={14} /> Full screen
           </button>
         ) : undefined}
@@ -164,13 +195,13 @@ export default function PolicyBook() {
         {pages.length > 0 && (
           <div
             ref={shell}
-            className={`select-none print:hidden ${full ? "flex flex-col justify-center bg-slate-900 px-4" : "-mx-2 sm:mx-0"}`}
+            className={`select-none print:hidden ${!full ? "-mx-2 sm:mx-0" : `flex flex-col justify-center bg-slate-900 px-4 ${native ? "relative" : "fixed inset-0 z-[100] overflow-auto py-14"}`}`}
             onContextMenu={(e) => e.preventDefault()}
           >
             {full && (
               <button
                 className="absolute right-4 top-4 z-10 flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20"
-                onClick={toggleFull}
+                onClick={() => void toggleFull()}
               >
                 <Minimize2 size={14} /> Exit full screen
               </button>
