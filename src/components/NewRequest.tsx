@@ -12,6 +12,7 @@ import { Card, ChoiceGrid, Field, Modal, Money, MultiSelect, Notice, SearchInput
 import { documentName } from "../lib/files.js";
 import { sendMails } from "../lib/mail.js";
 import { VehicleRegisterForm } from "./VehicleRegister.js";
+import { shownRequestId } from "../lib/requestId";
 
 const STEPS = ["Travel Type", "Transportation", "Allowances", "Documents"];
 
@@ -164,7 +165,7 @@ export default function NewRequest({
         </button>
         <div>
           <h1 className="text-base font-bold text-slate-900 sm:text-lg">
-            {editing ? `Edit ${editing.requestId}` : "New travel claim"}
+            {editing ? `Edit ${shownRequestId(editing.requestId)}` : "New travel claim"}
           </h1>
           <p className="text-xs text-slate-500">
             The system applies your Band {user.band} policy automatically — you only enter what happened.

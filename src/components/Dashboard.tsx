@@ -6,6 +6,7 @@ import { api, type Summary } from "../api.js";
 import { STATUS_GROUPS, type StatusGroup } from "../../shared/types.js";
 import type { RequestRecord, SessionUser } from "../../shared/types.js";
 import { Card, Empty, Money, ProgressBar, Spinner, StatusBadge } from "./ui.js";
+import { shownRequestId } from "../lib/requestId";
 
 // Labels come from the shared group definitions, so a card can never be named
 // one thing here and filtered as another.
@@ -122,7 +123,7 @@ export default function Dashboard({
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-semibold text-slate-700">{r.requestId}</span>
+                      <span className="font-mono text-xs font-semibold text-slate-700">{shownRequestId(r.requestId)}</span>
                       <StatusBadge status={r.status} />
                     </div>
                     <p className="mt-1 truncate text-sm text-slate-600">

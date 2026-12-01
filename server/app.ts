@@ -400,6 +400,8 @@ app.post("/api/uploads/session", requireAuth, handler(async (req, res) => {
  */
 function canView(session: Session, req: RequestRecord): boolean {
   if (req.employeeId === session.employeeId) return true;
+  // A draft has not been sent to anyone yet: only the person writing it sees it.
+  if (req.status === "draft") return false;
   if (req.teamMembers.some((m) => m.employeeId === session.employeeId)) return true;
   if (hasRole(session, "admin", "finance", "hr")) return true;
   // Line-manager access is decided by the request's ManagerID — which came from
@@ -1062,6 +1064,11 @@ function buildRecord(
  * landed on the same number, whoever holds the later sheet row steps aside and
  * takes a fresh one. Costs one read per submission and nothing else.
  */
+/** A temporary id for a draft. It is replaced by the real claim number when the draft is submitted. */
+function draftRequestId(): string {
+  return `DRAFT-${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+}
+
 async function ensureUniqueRequestId(
   record: RequestRecord,
   rowNumber: number,
@@ -1075,16 +1082,17 @@ async function ensureUniqueRequestId(
     .sort((a, b) => a - b);
   if (clashes.length <= 1 || clashes[0] === rowNumber) return record;
 
-  const year = new Date().getFullYear();
   const highest = rows.reduce((max, r) => {
-    const n = Number(String(r.request_id || "").split("-")[2]) || 0;
+    if (!String(r.request_id || "").startsWith(`${prefix}-`)) return max;
+    const n = Number(String(r.request_id).split("-").pop()) || 0;
     return n > max ? n : max;
   }, 0);
   // Each loser offsets by its position, so two of them cannot pick the same one.
   const rank = clashes.indexOf(rowNumber);
+  const [y, m, d] = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }).split("-");
   const fixed: RequestRecord = {
     ...record,
-    requestId: `${prefix}-${year}-${String(highest + rank).padStart(6, "0")}`,
+    requestId: `${prefix}-PER-DIEM-${d}-${m}-${y}-${String(highest + rank).padStart(2, "0")}`,
   };
   await updateRow("Requests", rowNumber, fromRequest(fixed));
   console.warn(`[requests] ${record.requestId} was taken concurrently — reissued as ${fixed.requestId}`);
@@ -1231,7 +1239,8 @@ app.post("/api/requests", requireAuth, handler(async (req, res) => {
   const prefix = cfgStr(policy, "REQUEST_ID_PREFIX", "TA");
   const children: RequestRecord[] = [];
   const written = await withLock(async () => {
-    const requestId = await nextRequestId(prefix);
+    // The claim number is only given when the claim is submitted; a draft gets a temporary id.
+    const requestId = submit ? await nextRequestId(prefix) : draftRequestId();
     let built = buildRecord(draft, computation, session, policy, {
       requestId,
       createdAt: now,
@@ -1276,7 +1285,7 @@ app.post("/api/requests", requireAuth, handler(async (req, res) => {
 
     return { built, rowNumber };
   });
-  const record = await ensureUniqueRequestId(written.built, written.rowNumber, prefix);
+  const record = submit ? await ensureUniqueRequestId(written.built, written.rowNumber, prefix) : written.built;
 
   let mail = submit ? await onSubmitted(record, req.session, policy, false, appLink(req), String(req.headers["x-tenms-token"] || "")) : undefined;
 
@@ -1350,13 +1359,20 @@ app.put("/api/requests/:id", requireAuth, handler(async (req, res) => {
     }
   }
 
-  const updated = buildRecord(draft, computation, session, policy, {
-    ...existing,
-    status: submit ? "manager_review" : "draft",
-    submittedAt: submit ? nowISO() : existing.submittedAt,
+  // A draft is given its claim number now, when it is submitted, dated today. A returned claim
+  // keeps the number it already has.
+  const firstSubmit = submit && existing.status === "draft";
+  const prefix = cfgStr(policy, "REQUEST_ID_PREFIX", "TA");
+  const updated = await withLock(async () => {
+    const built = buildRecord(draft, computation, session, policy, {
+      ...existing,
+      requestId: firstSubmit ? await nextRequestId(prefix) : existing.requestId,
+      status: submit ? "manager_review" : "draft",
+      submittedAt: submit ? nowISO() : existing.submittedAt,
+    });
+    await updateRow("Requests", row._row, fromRequest(built));
+    return built;
   });
-
-  await updateRow("Requests", row._row, fromRequest(updated));
   const mail = submit ? await onSubmitted(updated, req.session, policy, existing.status === "returned", appLink(req), String(req.headers["x-tenms-token"] || "")) : undefined;
 
   res.json({ request: updated, computation, mail });

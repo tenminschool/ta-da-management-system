@@ -10,6 +10,7 @@ import { cfgNum, cfgStr, insidePerTravellerAmount, money, todayISO } from "../..
 import { documentName } from "../lib/files.js";
 import { sendMails } from "../lib/mail.js";
 import { Card, Empty, Field, Modal, Money, Notice, ProgressBar, Spinner, StatusBadge } from "./ui.js";
+import { shownRequestId } from "../lib/requestId";
 
 export default function RequestDetail({
   requestId, user, policy, onBack, onEdit, onChanged, autoAck = false,
@@ -134,15 +135,15 @@ export default function RequestDetail({
           </button>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="font-mono text-base font-bold text-slate-900 sm:text-lg">{r.requestId}</h1>
+              <h1 className="font-mono text-base font-bold text-slate-900 sm:text-lg">{shownRequestId(r.requestId)}</h1>
               <StatusBadge status={r.status} />
               {detail.group && (
                 <span className="rounded-full bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-700 ring-1 ring-sky-200">Group claim</span>
               )}
             </div>
             <p className="mt-1 text-sm text-slate-500">
-              {r.employeeName} · Band {r.band} · {r.department} · submitted{" "}
-              {r.submittedAt ? new Date(r.submittedAt).toLocaleString() : "—"}
+              {r.employeeName} · Band {r.band} · {r.department} ·{" "}
+              {r.submittedAt ? `submitted ${new Date(r.submittedAt).toLocaleString()}` : "Not submitted yet"}
             </p>
           </div>
         </div>
