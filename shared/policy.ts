@@ -752,6 +752,9 @@ export function computeRequest(policy: Policy, rawDraft: RequestDraft, user: Ses
       errors.push(`You are travelling from your own workplace (${user.workplace || "HQ"}), so it can't also be the office you went to. Pick a different office.`);
     }
   }
+  if (draft.scope === "inside" && draft.startFrom === "other" && !String(draft.startPlace || "").trim()) {
+    errors.push("Please write the name of the place you are travelling from.");
+  }
   if (draft.startFrom === "home" && !user.homeAddress) {
     errors.push("Your home address is not in the system. Please update it in the system, then come back to claim a trip from home.");
   }
@@ -1124,13 +1127,17 @@ export function impliedLegs(policy: Policy, draft: RequestDraft, workplace = "")
     if (kind?.needs === "office") {
       const office = draft.purpose || kind.label;
       // The trip starts from home when they say so, otherwise from wherever they work now.
-      const start = draft.startFrom === "home" ? "Home" : workplace || "HQ";
+      const start = draft.startFrom === "home" ? "Home"
+        : draft.startFrom === "other" ? String(draft.startPlace || "").trim()
+        : workplace || "HQ";
       const outward = leg(draft.fromDate, start, office);
       if (draft.tripDirection === "two_way") return [outward, leg(draft.fromDate, office, start)];
       return [outward];
     }
     const there = draft.destination || kind?.label || "";
-    const start = draft.startFrom === "home" ? "Home" : workplace || draft.city;
+    const start = draft.startFrom === "home" ? "Home"
+      : draft.startFrom === "other" ? String(draft.startPlace || "").trim()
+      : workplace || draft.city;
     const outward = leg(draft.fromDate, start, there);
     // Two-way is the same day back to where they started — a second fare, priced
     // separately, not the outward one doubled.
