@@ -110,20 +110,39 @@ export default function App() {
   }, [user, policy]);
 
   /**
-   * A 401 mid-session drops straight back to the sign-in screen. It must never
-   * navigate or reload: the provider session outlives an app token, so a reload
-   * would just re-exchange it, fail the same way and reload again — which is
-   * what made the page flicker when embedded in another site.
+   * This app's own token rejected mid-session. It is first re-issued from the
+   * 10MS session the SDK still holds (inside HQ the sign-in popup cannot work,
+   * so that is the only way back); only if that fails does the sign-in screen
+   * show. It must never navigate or reload: a reload would re-exchange the
+   * same provider session, fail the same way and reload again — which is what
+   * made the page flicker when embedded in another site.
    */
+  const signedIn = useRef(false);
+  signedIn.current = !!user;
   useEffect(() => {
     setUnauthorizedHandler(() => {
-      setUser(null);
-      setPolicy(null);
-      setView({ name: "dashboard" });
-      setWorkspace("self");
-      setSignInError("Your session has expired. Please sign in again.");
+      // Start-up handles a rejected token itself, below.
+      if (!signedIn.current) return;
+      void (async () => {
+        try {
+          const accessToken = await auth.getAccessToken();
+          if (accessToken) {
+            const { token, user: u } = await api.tenmsLogin(accessToken);
+            setToken(token);
+            await bootstrap(u);
+            return;
+          }
+        } catch {
+          /* falls through to the sign-in screen */
+        }
+        setUser(null);
+        setPolicy(null);
+        setView({ name: "dashboard" });
+        setWorkspace("self");
+        setSignInError("Your session has expired.");
+      })();
     });
-  }, []);
+  }, [auth, bootstrap]);
 
   /**
    * Restores a session on load. An app token is used directly; otherwise, if
@@ -139,12 +158,18 @@ export default function App() {
     (async () => {
       try {
         if (getToken()) {
-          const { user: u, token: refreshed } = await api.me();
-          // The server re-reads the person's 10MS permissions on every page load and hands back
-          // a token carrying them, so a granted or removed permission lands without a new sign-in.
-          if (refreshed) setToken(refreshed);
-          if (!cancelled) await bootstrap(u);
-          return;
+          try {
+            const { user: u, token: refreshed } = await api.me();
+            // The server re-reads the person's 10MS permissions on every page load and hands back
+            // a token carrying them, so a granted or removed permission lands without a new sign-in.
+            if (refreshed) setToken(refreshed);
+            if (!cancelled) await bootstrap(u);
+            return;
+          } catch (err) {
+            // A stale app token is no reason to sign out when HQ has just handed over a fresh
+            // 10MS session: fall through and exchange that instead.
+            if ((err as { code?: string }).code !== "APP_SESSION") throw err;
+          }
         }
         if (tenmsUser) {
           const accessToken = await auth.getAccessToken();

@@ -1,0 +1,4 @@
+# Any other site could frame ta-da and hand it a `tenms_token` of its own, signing the user into
+# the wrong account; only HQ may embed it. Add an origin here if another page legitimately does.
+/*
+  Content-Security-Policy: frame-ancestors 'self' https://hq.10minuteschool.net https://local-hq.10minuteschool.net

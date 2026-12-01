@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ExternalLink, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { LoginButton, useTenMSAuth } from "@tenminuteschool/auth-admin-react";
 import { api, setToken } from "../api.js";
 import { CLIENT_ID, REDIRECT_URI } from "../lib/auth.js";
@@ -25,9 +25,9 @@ export default function Login({
   const [error, setError] = useState(notice);
   const [showRedirectHint, setShowRedirectHint] = useState(false);
 
-  // The sign-in popup talks back to its opener with postMessage, which the
-  // browser's Cross-Origin-Opener-Policy blocks when the opener is a
-  // cross-origin frame. Signing in has to happen in a top-level tab.
+  // The sign-in popup cannot report back to a cross-site frame, and a tab keeps
+  // separate storage from this frame, so signing in there would not help. The
+  // only way back in is HQ reloading the frame with a fresh token.
   const embedded = IS_FRAMED;
 
   if (!CLIENT_ID) {
@@ -47,22 +47,15 @@ export default function Login({
   return (
     <Shell>
       <Card>
-        <h2 className="text-2xl font-bold text-white">Sign in</h2>
+        <h2 className="text-2xl font-bold text-white">{embedded ? "Session ended" : "Sign in"}</h2>
         <p className="mt-2 text-sm leading-relaxed text-slate-400">
-          Sign in with your 10MS account to access travel claims and approvals.
+          {embedded
+            ? "Reload this page to continue. You will be signed in again automatically."
+            : "Sign in with your 10MS account to access travel claims and approvals."}
         </p>
 
         <div className="mt-7">
-          {embedded ? (
-            <a
-              href={window.location.href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-white py-3 text-sm font-semibold text-slate-900 transition hover:bg-slate-100"
-            >
-              <ExternalLink size={16} /> Open in a new tab to sign in
-            </a>
-          ) : (
+          {!embedded && (
           <LoginButton
             clientId={CLIENT_ID}
             redirectUri={REDIRECT_URI}
@@ -95,12 +88,6 @@ export default function Login({
               setBusy(false);
             }}
           />
-          )}
-          {embedded && (
-            <p className="mt-3 text-xs leading-relaxed text-slate-500">
-              This page is embedded in another site, and the browser will not let a sign-in window talk back to
-              it. Sign in once in a tab and this panel will work from then on.
-            </p>
           )}
         </div>
 

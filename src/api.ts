@@ -45,16 +45,26 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
     },
   });
   if (res.status === 401) {
-    clearToken();
-    onUnauthorized?.();
     const text = await res.text().catch(() => "");
     let message = "Your session has expired. Please sign in again.";
+    let code = "";
     try {
-      message = JSON.parse(text).error || message;
+      const parsed = JSON.parse(text);
+      message = parsed.error || message;
+      code = parsed.code || "";
     } catch {
       /* a non-JSON 401 (a proxy, say) keeps the default wording */
     }
-    throw Object.assign(new Error(message), { status: 401 });
+    // Only this app's own session being rejected ends it. A 401 about the 10MS token (a directory
+    // search after HQ's token lapsed) is that one call failing, not the person being signed out.
+    if (code === "APP_SESSION") {
+      clearToken();
+      onUnauthorized?.();
+      // The handler either renews the session quietly or shows the sign-in screen, so the
+      // failed call's own error should not tell the person to sign in.
+      message = "Your session was renewed. Please try again.";
+    }
+    throw Object.assign(new Error(message), { status: 401, code });
   }
   const text = await res.text();
   const body = text ? JSON.parse(text) : {};
