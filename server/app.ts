@@ -14,7 +14,7 @@ import {
   withLock, type Row,
 } from "./db.js";
 import { hasRole, signToken, verifyToken, type Session } from "./auth.js";
-import { addressOf, bandForPosition, fetchOwnGroups, listDirectoryPeople, type DirectoryPerson, fetchPermissions, GROUP_FOR_ROLE, PERMISSION_FOR_ROLE, resolveSupervisor, searchAdmins, TenMSVerifyError, verifyAccessToken } from "./tenms.js";
+import { addressOf, bandForPosition, bkashOf, fetchOwnGroups, listDirectoryPeople, type DirectoryPerson, fetchPermissions, GROUP_FOR_ROLE, PERMISSION_FOR_ROLE, resolveSupervisor, searchAdmins, TenMSVerifyError, verifyAccessToken } from "./tenms.js";
 import { documentFileName, MAX_UPLOAD_BYTES, planUpload, UploadError } from "./uploads.js";
 import { planClaimMail, planUnlockMail, planVehicleMail } from "./mail.js";
 import {
@@ -147,8 +147,7 @@ app.post("/api/auth/tenms", handler(async (req, res) => {
   const hr = profile.record;
   // bKash number from the record's `bkash_number`: "+8801805980148" -> "01805980148".
   // Blank when missing or not a valid number; the claim form then asks the person to type it.
-  const bkashDigits = String(hr.bkash_number || "").replace(/\D/g, "");
-  const bkashNumber = bkashDigits.replace(/^880/, "0").match(/^01[3-9]\d{8}$/)?.[0] ?? "";
+  const bkashNumber = bkashOf(hr.bkash_number);
   // `employee_status` is "Active" for someone currently employed; a blank one is not held against them.
   if (hr.employee_status && hr.employee_status.trim().toLowerCase() !== "active") {
     res.status(403).json({ error: "This account is marked inactive. Contact PeopleOps." });
@@ -218,14 +217,18 @@ app.get("/api/me", requireAuth, handler(async (req, res) => {
   // The home address follows the 10MS record too, so someone who has just added it there does not
   // have to sign out and in again. Only read from the person's own token, like the roles.
   let homeAddress = current.homeAddress || "";
-  if (own && sameAccount) homeAddress = own.homeAddress;
-  if (own && sameAccount && permissions) {
-    roles = rolesFor(own.groups, permissions);
+  // The bKash number too: claims are paid only to the number on the profile.
+  let accountNumber = current.accountNumber || "";
+  if (own && sameAccount) { homeAddress = own.homeAddress; accountNumber = own.bkashNumber; }
+  const paymentMethod = accountNumber ? "bKash" : "";
+  if (own && sameAccount) {
+    // Roles change only when the permission list was read too; the profile fields always refresh.
+    if (permissions) roles = rolesFor(own.groups, permissions);
     const { expiresAt: _e, ...base } = req.session;
-    token = signToken({ ...base, roles, homeAddress });
+    token = signToken({ ...base, roles, homeAddress, accountNumber, paymentMethod });
   }
   const { expiresAt, ...fresh } = current;
-  res.json({ token, user: { ...fresh, roles, homeAddress, managesOthers: manages } });
+  res.json({ token, user: { ...fresh, roles, homeAddress, accountNumber, paymentMethod, managesOthers: manages } });
 }));
 
 // ── Reference data ──────────────────────────────────────────────────────────
@@ -1203,6 +1206,8 @@ app.post("/api/requests", requireAuth, handler(async (req, res) => {
   const draft = submit
     ? await withTeamContacts(normaliseDraft(req.body?.draft), String(req.headers["x-tenms-token"] || ""))
     : normaliseDraft(req.body?.draft);
+  // Paid only to the bKash number on the employee profile, never one typed into the form.
+  draft.bkashNumber = req.session.accountNumber || "";
   // Read once and reused below: buildRecord's fuel_rate has to be priced
   // against the same registered vehicle the amount itself was computed from.
   const session = await currentSession(req.session);
@@ -1333,6 +1338,8 @@ app.put("/api/requests/:id", requireAuth, handler(async (req, res) => {
   const submit = req.body?.submit !== false;
   const normalised = normaliseDraft({ ...req.body?.draft, requestId: existing.requestId });
   const draft = submit ? await withTeamContacts(normalised, String(req.headers["x-tenms-token"] || "")) : normalised;
+  // Paid only to the bKash number on the employee profile, never one typed into the form.
+  draft.bkashNumber = req.session.accountNumber || "";
   if (submit && settleBeforeNewClaim(policy)) {
     const waiting = (await awaitingAcknowledgement(req.session.employeeId))
       .filter((id) => id !== existing.requestId);

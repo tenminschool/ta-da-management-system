@@ -280,14 +280,19 @@ export function bandForPosition(position: string | undefined): string {
  * This is the single call used to refresh roles on a page load. Returns null if it could not be
  * read, so a failed call is not mistaken for "belongs to no group".
  */
-export async function fetchOwnGroups(accessToken: string): Promise<{ email: string; groups: string[]; homeAddress: string } | null> {
+/** The record's `bkash_number` as 01XXXXXXXXX ("+8801805980148" -> "01805980148"); blank when missing or not valid. */
+export function bkashOf(v: unknown): string {
+  return String(v || "").replace(/\D/g, "").replace(/^880/, "0").match(/^01[3-9]\d{8}$/)?.[0] ?? "";
+}
+
+export async function fetchOwnGroups(accessToken: string): Promise<{ email: string; groups: string[]; homeAddress: string; bkashNumber: string } | null> {
   try {
     const res = await ask("/v1/admin/me", accessToken);
     if (!res.ok) {
       console.warn(`[tenms] groups request failed (${res.status}).`);
       return null;
     }
-    const body = (await res.json()) as { data?: { user?: { groups?: unknown; username?: unknown; email?: unknown; present_address?: unknown } } };
+    const body = (await res.json()) as { data?: { user?: { groups?: unknown; username?: unknown; email?: unknown; present_address?: unknown; bkash_number?: unknown } } };
     const user = body?.data?.user;
     const groups = user?.groups;
     // Who the token belongs to, so the caller can check it is the person signed in.
@@ -295,6 +300,7 @@ export async function fetchOwnGroups(accessToken: string): Promise<{ email: stri
     return {
       email,
       homeAddress: addressOf(user?.present_address),
+      bkashNumber: bkashOf(user?.bkash_number),
       groups: Array.isArray(groups) ? groups.filter((g): g is string => typeof g === "string").map((g) => g.trim().toLowerCase()) : [],
     };
   } catch (err) {
