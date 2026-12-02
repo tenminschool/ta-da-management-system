@@ -395,8 +395,8 @@ export function eligibleModes(policy: Policy, ctx: EligibilityContext): ModeOpti
 export const PER_TRAVELLER_MODES = new Set(["Bus", "Train", "Flight"]);
 
 /**
- * One inside-city traveller's own Per-Diem (or, under the threshold, the
- * short-hours lunch allowance) — never a team total divided evenly. Shared
+ * One inside-city traveller's own Per-Diem — never a team total divided evenly. Under the
+ * minimum hours nothing is paid: no Per-Diem and no lunch allowance. Shared
  * by computeRequest and by the client's live preview / claim-summary
  * displays, so a per-traveller figure shown anywhere always means the same
  * thing: what THIS person's own answer actually earned them.
@@ -407,9 +407,6 @@ export function insidePerTravellerAmount(policy: Policy, hours: number, officeMe
     const perHead = cfgNum(policy, "PER_DIEM_AMOUNT", 250);
     const mealDeduction = cfgNum(policy, "OFFICE_MEAL_DEDUCTION", 75);
     return Math.max(0, money(perHead - (officeMealTaken ? mealDeduction : 0)));
-  }
-  if (hours > 0 && !officeMealTaken) {
-    return cfgNum(policy, "SHORT_HOUR_MEAL_ALLOWANCE", 150);
   }
   return 0;
 }
@@ -560,20 +557,8 @@ export function computeRequest(policy: Policy, rawDraft: RequestDraft, user: Ses
         " approved automatically.",
       );
     } else if (hours > 0) {
-      // Under the threshold there's no Per-Diem, but anyone who didn't get
-      // an office meal still had to cover their own lunch.
-      const shortHourAllowance = cfgNum(policy, "SHORT_HOUR_MEAL_ALLOWANCE", 150);
-      const withoutMeal = travellerMeals.filter((mealTaken) => !mealTaken).length;
-      lunchAllowance = money(
-        travellerMeals.reduce((sum, mealTaken) => sum + insidePerTravellerAmount(policy, hours, mealTaken), 0),
-      );
-      lunchEligible = lunchAllowance > 0;
-      notes.push(
-        `Worked ${hours} hours (< ${minHours}) — no Per-Diem.` +
-        (lunchAllowance > 0
-          ? ` ${withoutMeal} of ${teamSize} traveller(s) had no office meal — ${shortHourAllowance} each = ${lunchAllowance}.`
-          : " Everyone had an office meal, so nothing further is added."),
-      );
+      // Under the threshold nothing is paid for the day: no Per-Diem and no lunch allowance.
+      notes.push(`Worked ${hours} hours (< ${minHours}) — no Per-Diem and no lunch allowance.`);
     }
   }
 
@@ -1085,13 +1070,12 @@ export function teamPayoutSplit(record: RequestRecord, policy: Policy): TeamPayo
   // Outside-city Per-Diem doesn't vary by traveller, so it stays pooled.
   const perDiemRate = cfgNum(policy, "PER_DIEM_AMOUNT", 250);
   const mealDeduction = cfgNum(policy, "OFFICE_MEAL_DEDUCTION", 75);
-  const shortHourAllowance = cfgNum(policy, "SHORT_HOUR_MEAL_ALLOWANCE", 150);
   const insidePerDiemEligible = record.scope === "inside" && record.perDiemDays > 0;
   const ownPerDiemAndLunch = (mealTaken: boolean, bandName: string) => record.scope !== "inside"
     ? money(outsidePerDiemFor(policy, bandName, record.fromDate, perDiemEndDate(record)) + record.lunchAllowance / teamSize)
     : insidePerDiemEligible
       ? Math.max(0, money(perDiemRate - (mealTaken ? mealDeduction : 0)))
-      : (mealTaken ? 0 : shortHourAllowance);
+      : 0;
 
   const requesterOnlyShared = money(record.accommodationAmount + record.otherAmount);
   const requesterMealTaken = record.dualWorkstation ? true : record.officeMealTaken;

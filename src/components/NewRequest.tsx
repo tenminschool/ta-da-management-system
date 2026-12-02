@@ -1629,7 +1629,7 @@ function StepAllowances({
             items={[
               computation.perDiemEligible
                 ? `Per-Diem of ${currency} ${computation.perDiemAmount} is approved automatically (≥ ${minHours} hours).`
-                : `No Per-Diem — you worked under ${minHours} hour(s).`,
+                : `No Per-Diem and no lunch allowance — you worked under ${minHours} hour(s).`,
             ]}
           />
         </Card>
