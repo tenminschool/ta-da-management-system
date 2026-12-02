@@ -140,6 +140,23 @@ export default function NewRequest({
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [draft.fromDate, draft.toDate, draft.scope, draft.travelType, teamKey, editing?.requestId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Each teammate is paid to the bKash number on their own employee profile. The form only learns
+  // whether there is one (never the number), so anyone who still has to add it is named up front.
+  useEffect(() => {
+    if (!teamKey) return;
+    let cancelled = false;
+    api.bkashStatus(draft.teamMembers.map((m) => ({ employeeId: m.employeeId, name: m.name })))
+      .then(({ status }) => {
+        if (cancelled) return;
+        setDraft((d) => ({
+          ...d,
+          teamMembers: d.teamMembers.map((m) => (m.employeeId in status ? { ...m, bkashOnProfile: status[m.employeeId] } : m)),
+        }));
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [teamKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
   async function save(submit: boolean) {
     setBusy(true);
     setError("");
@@ -1997,25 +2014,25 @@ function StepDocuments({
           <div className="mb-5 space-y-3 rounded-xl bg-slate-50 p-3">
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Team payout numbers</p>
             {myBkashField(payable > 0)}
-            {draft.teamMembers.map((m, i) => (
-              <Field key={m.employeeId || i} label={`${m.name || "Team member " + (i + 1)}'s bKash number`} required={payable > 0}>
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  <input
-                    className="field"
-                    type="tel"
-                    inputMode="numeric"
-                    autoComplete="off"
-                    maxLength={14}
-                    placeholder="01XXXXXXXXX"
-                    value={m.bkashNumber}
-                    onChange={(e) => {
-                      const teamMembers = draft.teamMembers.map((x, idx) => (idx === i ? { ...x, bkashNumber: e.target.value } : x));
-                      set({ teamMembers });
-                    }}
-                  />
-                </div>
-              </Field>
-            ))}
+            {draft.teamMembers.map((m, i) => {
+              const who = m.name || `Team member ${i + 1}`;
+              return (
+                <Field key={m.employeeId || i} label={`${who}'s bKash number`} required={payable > 0} hint="From their employee profile.">
+                  {m.bkashNumber ? (
+                    <div className="field bg-slate-50 font-mono text-slate-800">{m.bkashNumber}</div>
+                  ) : m.bkashOnProfile === true ? (
+                    <div className="field bg-slate-50 text-slate-600">On their employee profile — used when the claim is submitted</div>
+                  ) : m.bkashOnProfile === false ? (
+                    <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                      {who}'s bKash number is not on their employee profile. Ask them to update the bKash number in
+                      their Employee Profile — this team claim can't be submitted until it is there.
+                    </p>
+                  ) : (
+                    <div className="field bg-slate-50 text-slate-400">Checking their employee profile…</div>
+                  )}
+                </Field>
+              );
+            })}
           </div>
         )}
 

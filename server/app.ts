@@ -14,7 +14,7 @@ import {
   withLock, type Row,
 } from "./db.js";
 import { hasRole, signToken, verifyToken, type Session } from "./auth.js";
-import { addressOf, bandForPosition, bkashOf, fetchOwnGroups, listDirectoryPeople, type DirectoryPerson, fetchPermissions, GROUP_FOR_ROLE, PERMISSION_FOR_ROLE, resolveSupervisor, searchAdmins, TenMSVerifyError, verifyAccessToken } from "./tenms.js";
+import { addressOf, bandForPosition, bkashOf, fetchOwnGroups, listDirectoryPeople, type DirectoryPerson, fetchPermissions, GROUP_FOR_ROLE, PERMISSION_FOR_ROLE, profileBkash, resolveSupervisor, searchAdmins, TenMSVerifyError, verifyAccessToken } from "./tenms.js";
 import { documentFileName, MAX_UPLOAD_BYTES, planUpload, UploadError } from "./uploads.js";
 import { planClaimMail, planUnlockMail, planVehicleMail } from "./mail.js";
 import {
@@ -337,11 +337,40 @@ app.get("/api/employees", requireAuth, handler(async (req, res) => {
   try {
     // The 10MS core-team directory search, 50 at a time, so teammates are found by name, email or ID.
     const people = await searchAdmins(token, q, 50, { coreTeamOnly: true });
-    res.json({ employees: people.filter((p) => p.employeeId !== req.session.employeeId) });
+    // A personal payout number is never sent to the browser just for typing someone's name.
+    res.json({
+      employees: people
+        .filter((p) => p.employeeId !== req.session.employeeId)
+        .map(({ bkashNumber: _b, userId: _u, ...p }) => p),
+    });
   } catch (err) {
     const e = err as TenMSVerifyError;
     res.status(e.status || 502).json({ error: e.message });
   }
+}));
+
+/**
+ * Whether each teammate's employee profile has a bKash number — yes or no only, never the number.
+ * The claim form uses it to say up front who still has to update their profile.
+ */
+app.post("/api/employees/bkash-status", requireAuth, handler(async (req, res) => {
+  const token = String(req.headers["x-tenms-token"] || "");
+  if (!token) {
+    res.status(401).json({ error: "Your 10 Minute School session is needed to read your teammates' profiles. Please sign in again." });
+    return;
+  }
+  const members = (Array.isArray(req.body?.members) ? req.body.members : []).slice(0, 30) as { employeeId?: string; name?: string }[];
+  const status: Record<string, boolean> = {};
+  await Promise.all(members.map(async (m) => {
+    const id = String(m?.employeeId || "");
+    if (!id) return;
+    try {
+      status[id] = !!(await profileBkash(token, id, String(m?.name || ""))).bkashNumber;
+    } catch {
+      status[id] = false;
+    }
+  }));
+  res.json({ status });
 }));
 
 /**
@@ -836,10 +865,14 @@ function appLink(req: Request): string {
  * submitter's own 10MS token; anyone who cannot be resolved simply gets no mail.
  */
 async function withTeamContacts(draft: RequestDraft, token: string): Promise<RequestDraft> {
-  if (draft.travelType !== "team" || !draft.teamMembers.length || !token) return draft;
+  if (draft.travelType !== "team" || !draft.teamMembers.length) return draft;
+  // Each teammate is paid only to the bKash number on their own employee profile. Without a
+  // 10MS session to read it with, nobody's number can be confirmed, so none is used.
+  if (!token) return { ...draft, teamMembers: draft.teamMembers.map((m) => ({ ...m, bkashNumber: "", bkashOnProfile: false })) };
   const teamMembers = await Promise.all(draft.teamMembers.map(async (m) => {
     try {
-      const found = (await searchAdmins(token, m.name || m.employeeId, 50)).find((p) => p.employeeId === m.employeeId);
+      const looked = await profileBkash(token, m.employeeId, m.name);
+      const found = looked.person;
       const email = (found?.email || m.email || "").toLowerCase();
       // The record carries the supervisor's ID and email; only a record with just the name
       // needs the directory lookup.
@@ -852,12 +885,14 @@ async function withTeamContacts(draft: RequestDraft, token: string): Promise<Req
       }
       return {
         ...m, email,
+        bkashNumber: looked.bkashNumber,
+        bkashOnProfile: !!looked.bkashNumber,
         supervisorEmail: supervisorEmail || m.supervisorEmail || "",
         supervisorId: supervisorId || m.supervisorId || "",
       };
     } catch (err) {
       console.warn(`[mail] could not look up team member ${m.employeeId}:`, (err as Error).message);
-      return m;
+      return { ...m, bkashNumber: "", bkashOnProfile: false };
     }
   }));
   return { ...draft, teamMembers };
@@ -877,7 +912,11 @@ function normaliseDraft(raw: unknown): RequestDraft {
     city: d.city || "",
     claimType: (["ta", "perdiem", "both"].includes(String(d.claimType)) ? d.claimType : "both") as RequestDraft["claimType"],
     travelType: d.travelType === "team" ? "team" : "individual",
-    teamMembers: Array.isArray(d.teamMembers) ? d.teamMembers : [],
+    // A teammate's bKash number is never taken from the browser: it is read from their employee
+    // profile when the claim is submitted (withTeamContacts).
+    teamMembers: Array.isArray(d.teamMembers)
+      ? d.teamMembers.map((m) => ({ ...m, bkashNumber: "", bkashOnProfile: m?.bkashOnProfile === true }))
+      : [],
     fromDate: d.fromDate || "",
     // Left empty rather than falling back to the departure date: an
     // outside-city claim with no return date has to be refused, and silently
@@ -1200,6 +1239,66 @@ function childFromMain(main: RequestRecord, member: TeamMember, amount: number, 
   };
 }
 
+/**
+ * A submitted team claim splits into one payable line per traveller: the main record keeps only the
+ * requester's own share, and a linked claim is created for each teammate with theirs. The split is
+ * worked out once, against the full-team totals, before the main record's own amounts are reduced.
+ */
+function splitTeamClaim(built: RequestRecord, policy: Awaited<ReturnType<typeof loadPolicy>>) {
+  if (built.travelType !== "team" || !built.teamMembers.length) return null;
+  const shares = teamPayoutSplit(built, policy);
+  const requesterShare = shares[0]?.amount ?? built.finalPayable;
+  const main: RequestRecord = {
+    ...built,
+    finalPayable: money(requesterShare),
+    totalClaim: money(requesterShare + built.advanceRequested),
+  };
+  return { main, shares };
+}
+
+/**
+ * Writes each teammate's linked claim. Each ID is allocated after the row before it is written:
+ * nextRequestId reads the table fresh every time, so working them all out first would hand out the
+ * same number twice. Runs inside the request-number lock.
+ */
+async function writeTeamShares(
+  main: RequestRecord,
+  shares: ReturnType<typeof teamPayoutSplit>,
+  prefix: string,
+  now: string,
+): Promise<RequestRecord[]> {
+  const children: RequestRecord[] = [];
+  for (let i = 0; i < main.teamMembers.length; i++) {
+    const childId = await nextRequestId(prefix);
+    const child = childFromMain(main, main.teamMembers[i], shares[i + 1]?.amount ?? 0, childId, now);
+    await appendRow("Requests", fromRequest(child));
+    children.push(child);
+  }
+  return children;
+}
+
+/** Each teammate's claim waits at their own supervisor, and that supervisor is told. */
+async function startTeamShares(
+  children: RequestRecord[],
+  mainId: string,
+  submitterName: string,
+  mail: MailBatch,
+  link: string,
+  token: string,
+): Promise<MailBatch> {
+  for (const child of children) {
+    await upsertApproval(
+      child.requestId,
+      child.employeeName,
+      [{ group: "Manager", status: "Pending", by: "", remarks: "" }],
+      { currentStage: "manager_review", lastAction: `Submitted by ${submitterName} as part of ${mainId}` },
+    );
+    const childMail = await planClaimMail(child, { kind: "submitted", resubmit: false }, link, token);
+    mail = { ...mail, jobs: [...mail.jobs, ...childMail.jobs] };
+  }
+  return mail;
+}
+
 app.post("/api/requests", requireAuth, handler(async (req, res) => {
   const policy = await loadPolicy();
   const submit = req.body?.submit !== false;
@@ -1257,38 +1356,11 @@ app.post("/api/requests", requireAuth, handler(async (req, res) => {
       submittedAt: submit ? now : "",
     });
 
-    // A submitted team claim splits into one payable line per traveller:
-    // the main record keeps only the requester's own share, and a linked
-    // child is created for each teammate with theirs. The split is computed
-    // once, against the full-team totals, before the main record's own
-    // finalPayable/totalClaim are reduced — the children's shares must not
-    // be derived from an already-reduced figure.
-    const split = submit && draft.travelType === "team" && draft.teamMembers.length > 0
-      ? teamPayoutSplit(built, policy)
-      : null;
-    if (split) {
-      const requesterShare = split[0]?.amount ?? built.finalPayable;
-      built = {
-        ...built,
-        finalPayable: money(requesterShare),
-        totalClaim: money(requesterShare + built.advanceRequested),
-      };
-    }
+    const split = submit ? splitTeamClaim(built, policy) : null;
+    if (split) built = split.main;
 
     const rowNumber = await appendRow("Requests", fromRequest(built));
-
-    // Each child's ID has to be allocated after the row before it is
-    // actually written — nextRequestId reads the sheet fresh every time, so
-    // computing them all up front would hand out the same number twice.
-    if (split) {
-      for (let i = 0; i < built.teamMembers.length; i++) {
-        const share = split[i + 1]?.amount ?? 0;
-        const childId = await nextRequestId(prefix);
-        const child = childFromMain(built, built.teamMembers[i], share, childId, now);
-        await appendRow("Requests", fromRequest(child));
-        children.push(child);
-      }
-    }
+    if (split) children.push(...await writeTeamShares(built, split.shares, prefix, now));
 
     return { built, rowNumber };
   });
@@ -1296,19 +1368,7 @@ app.post("/api/requests", requireAuth, handler(async (req, res) => {
 
   let mail = submit ? await onSubmitted(record, req.session, policy, false, appLink(req), String(req.headers["x-tenms-token"] || "")) : undefined;
 
-  // Each teammate's claim waits at their own supervisor, and that supervisor is told.
-  if (mail) {
-    for (const child of children) {
-      await upsertApproval(
-        child.requestId,
-        child.employeeName,
-        [{ group: "Manager", status: "Pending", by: "", remarks: "" }],
-        { currentStage: "manager_review", lastAction: `Submitted by ${req.session.name} as part of ${record.requestId}` },
-      );
-      const childMail = await planClaimMail(child, { kind: "submitted", resubmit: false }, appLink(req), String(req.headers["x-tenms-token"] || ""));
-      mail = { ...mail, jobs: [...mail.jobs, ...childMail.jobs] };
-    }
-  }
+  if (mail) mail = await startTeamShares(children, record.requestId, req.session.name, mail, appLink(req), String(req.headers["x-tenms-token"] || ""));
 
   res.json({ request: record, computation, mail });
 }));
@@ -1372,17 +1432,25 @@ app.put("/api/requests/:id", requireAuth, handler(async (req, res) => {
   // keeps the number it already has.
   const firstSubmit = submit && existing.status === "draft";
   const prefix = cfgStr(policy, "REQUEST_ID_PREFIX", "TA");
+  // A team claim saved as a draft splits per traveller now, the same as one submitted straight away.
+  // (A returned claim was split when it was first submitted.)
+  const now = nowISO();
+  const children: RequestRecord[] = [];
   const updated = await withLock(async () => {
-    const built = buildRecord(draft, computation, session, policy, {
+    let built = buildRecord(draft, computation, session, policy, {
       ...existing,
       requestId: firstSubmit ? await nextRequestId(prefix) : existing.requestId,
       status: submit ? "manager_review" : "draft",
-      submittedAt: submit ? nowISO() : existing.submittedAt,
+      submittedAt: submit ? now : existing.submittedAt,
     });
+    const split = firstSubmit && !rows.some((r) => r.linked_to === built.requestId) ? splitTeamClaim(built, policy) : null;
+    if (split) built = split.main;
     await updateRow("Requests", row._row, fromRequest(built));
+    if (split) children.push(...await writeTeamShares(built, split.shares, prefix, now));
     return built;
   });
-  const mail = submit ? await onSubmitted(updated, req.session, policy, existing.status === "returned", appLink(req), String(req.headers["x-tenms-token"] || "")) : undefined;
+  let mail = submit ? await onSubmitted(updated, req.session, policy, existing.status === "returned", appLink(req), String(req.headers["x-tenms-token"] || "")) : undefined;
+  if (mail && children.length) mail = await startTeamShares(children, updated.requestId, req.session.name, mail, appLink(req), String(req.headers["x-tenms-token"] || ""));
 
   res.json({ request: updated, computation, mail });
 }));

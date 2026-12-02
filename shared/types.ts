@@ -191,8 +191,13 @@ export interface TeamMember {
   band: string;
   /** Drives transport eligibility for the whole party. */
   gender: string;
-  /** Where this person's share of the payment goes. */
+  /**
+   * Where this person's share of the payment goes: always the number on their 10MS employee
+   * profile, filled in by the server when the claim is submitted, never typed in.
+   */
   bkashNumber: string;
+  /** Whether their employee profile has a bKash number (checked when they are added to the claim). */
+  bkashOnProfile?: boolean;
   /**
    * Inside-city only: whether THIS person got a company-provided meal —
    * asked per traveller on a team claim, since it is not always the same
