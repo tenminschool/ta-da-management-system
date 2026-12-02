@@ -358,6 +358,13 @@ export const api = {
       "/reports/travel-requirements",
       { headers: { "X-TenMS-Token": (await auth.getAccessToken().catch(() => "")) || "" } },
     ),
+  /** Whether each teammate's employee profile has a bKash number (yes/no only, never the number). */
+  bkashStatus: async (members: { employeeId: string; name: string }[]) =>
+    call<{ status: Record<string, boolean> }>("/employees/bkash-status", {
+      method: "POST",
+      body: JSON.stringify({ members }),
+      headers: { "Content-Type": "application/json", "X-TenMS-Token": (await auth.getAccessToken().catch(() => "")) || "" },
+    }),
   employees: async (q: string) =>
     call<{ employees: EmployeeLite[] }>(`/employees?q=${encodeURIComponent(q)}`, {
       // The directory is searched with the person's own 10MS token.

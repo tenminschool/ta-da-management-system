@@ -898,7 +898,14 @@ export function computeRequest(policy: Policy, rawDraft: RequestDraft, user: Ses
         errors.push("Your bKash number is not on your employee profile. Please update the bKash number in your Employee Profile — you can't claim until it is there.");
       } else bkashOK("you", draft.bkashNumber);
       if (draft.travelType === "team") {
-        draft.teamMembers.forEach((m) => bkashOK(m.name || "your teammate", m.bkashNumber));
+        draft.teamMembers.forEach((m) => {
+          const who = m.name || "your teammate";
+          // The number itself is only filled in on the server, from their profile, at submit.
+          if (m.bkashNumber) bkashOK(who, m.bkashNumber);
+          else if (m.bkashOnProfile !== true) {
+            errors.push(`${who}'s bKash number is not on their employee profile. Ask them to update the bKash number in their Employee Profile — this team claim can't be submitted until it is there.`);
+          }
+        });
 
         // Each traveller is paid to their own wallet — the same number twice
         // would send one person's teammate's share into their own, so this has

@@ -152,6 +152,10 @@ export interface TenMSPerson {
   supervisor: string;
   supervisorEmail: string;
   supervisorEmployeeId: string;
+  /** The 10MS user id (for `/v1/admin/profile/{id}`); blank when the directory leaves it out. */
+  userId: string;
+  /** `bkash_number` on their record, as 01XXXXXXXXX; blank when missing. Server-side only. */
+  bkashNumber: string;
 }
 
 /**
@@ -189,8 +193,35 @@ export async function searchAdmins(
       supervisor: str(u.supervisor),
       supervisorEmail: str(u.supervisor_email).toLowerCase(),
       supervisorEmployeeId: str(u.supervisor_employee_id),
+      userId: str(u.id),
+      bkashNumber: bkashOf(u.bkash_number),
     }))
     .filter((p) => p.employeeId && p.name);
+}
+
+/**
+ * A teammate's bKash number from their 10MS employee profile, looked up with the submitter's token.
+ * `found` is false when the person could not be read at all (so the caller can say so), and the
+ * number is blank when their profile has none.
+ */
+export async function profileBkash(
+  accessToken: string,
+  employeeId: string,
+  name: string,
+): Promise<{ found: boolean; bkashNumber: string; person?: TenMSPerson }> {
+  const person = (await searchAdmins(accessToken, name || employeeId, 50)).find((p) => p.employeeId === employeeId)
+    ?? (name ? (await searchAdmins(accessToken, employeeId, 50)).find((p) => p.employeeId === employeeId) : undefined);
+  if (!person) return { found: false, bkashNumber: "" };
+  if (person.bkashNumber || !person.userId) return { found: true, bkashNumber: person.bkashNumber, person };
+  // The directory listing can leave the field out; the full profile record has it.
+  try {
+    const res = await ask(`/v1/admin/profile/${encodeURIComponent(person.userId)}`, accessToken);
+    if (res.ok) {
+      const body = (await res.json()) as { data?: { user?: Record<string, unknown> } };
+      return { found: true, bkashNumber: bkashOf(body?.data?.user?.bkash_number), person };
+    }
+  } catch { /* the directory answer stands */ }
+  return { found: true, bkashNumber: "", person };
 }
 
 /**
