@@ -231,6 +231,7 @@ function bodyFor(record: RequestRecord, event: ClaimEvent, r: Recipient, link: s
       row(record.linkedTo ? "Claim for" : "Submitted by", `${record.employeeName}${record.employeeId ? ` (${record.employeeId})` : ""}`) +
       (record.linkedTo ? row("Team trip", `Part of ${record.linkedTo}, filed by a teammate. This is your own claim.`) : "") +
       (travellers.length ? row("Team members", travellers.join(", ")) : "") +
+      (String(record.legs?.[0]?.travelFrom || "").trim() ? row("Travelling from", String(record.legs[0].travelFrom).trim()) : "") +
       row("Trip", [record.fromDate, record.toDate].filter(Boolean).join(" to ")) +
       (record.purpose ? row("Purpose", record.purpose) : "") +
       row("Amount", `${amount.toLocaleString("en-US")} BDT`) +
