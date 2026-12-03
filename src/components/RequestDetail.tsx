@@ -345,6 +345,11 @@ export default function RequestDetail({
                 label={r.scope === "inside" ? "City" : "Route"}
                 value={r.scope === "inside" ? r.city : [r.route, r.city].filter(Boolean).join(" — ") || r.city}
               />
+              {/* Where the trip began: the first trip's start (Home, the office, or an
+                  "Others" place). */}
+              {String(r.legs?.[0]?.travelFrom || "").trim() && (
+                <Row label="Travelling from" value={String(r.legs[0].travelFrom).trim()} />
+              )}
               {/* Inside-city trips carry a kind as well as a name; show both
                   when both are there, and never an empty dash for the kind. */}
               <Row
