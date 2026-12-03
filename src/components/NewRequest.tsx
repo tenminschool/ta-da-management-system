@@ -1399,23 +1399,35 @@ function LegsEditor({
                       <Trash2 size={16} />
                     </button>
                   </div>
-                  <div className="grid gap-2.5 sm:grid-cols-[8rem_1fr_1fr_9rem_10rem_auto] sm:items-center sm:gap-3">
-                    <span className="text-sm text-slate-500">{leg.travelDate || "—"}</span>
-                    <span className="truncate text-sm text-slate-600">{leg.travelFrom || "—"}</span>
-                    <input
-                      className="field"
-                      placeholder="Where next?"
-                      value={leg.travelTo}
-                      onChange={(e) => update(i, { travelTo: e.target.value })}
-                    />
-                    {modeSelect(leg, i)}
-                    {amountCell(leg, i)}
-                    <button
-                      onClick={() => remove(i)}
-                      className="hidden rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600 sm:block"
-                    >
-                      <Trash2 size={16} />
-                    </button>
+                  {/* Laid out like the trips above it: where it goes on the left (wide enough to
+                      type in), mode and fare on the right, wrapping underneath when space runs out. */}
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-[14rem] flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="max-w-[45%] shrink-0 truncate text-sm font-semibold text-slate-800" title={leg.travelFrom}>
+                          {leg.travelFrom || "—"}
+                        </span>
+                        <span className="shrink-0 text-slate-400">→</span>
+                        <input
+                          className="field min-w-0 flex-1"
+                          placeholder="Where next?"
+                          value={leg.travelTo}
+                          onChange={(e) => update(i, { travelTo: e.target.value })}
+                        />
+                      </div>
+                      <p className="mt-1 text-xs text-slate-500">{leg.travelDate || "—"}</p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <div className="w-36">{modeSelect(leg, i)}</div>
+                      <div className="w-40">{amountCell(leg, i)}</div>
+                      <button
+                        onClick={() => remove(i)}
+                        className="hidden rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600 sm:block"
+                        aria-label="Remove trip"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
                   </div>
                   {rideSelect(leg, i)}
                 </>
