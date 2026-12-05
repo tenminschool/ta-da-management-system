@@ -166,7 +166,7 @@ export const TABS: TabSpec[] = [
       ["ALLOW_BANK_PAYOUT", "No", "Yes to let people be paid into a bank account as well as bKash. No pays everyone by bKash.", "2026-01-01"],
       ["HR_MAIL_TO", "", "Email addresses (comma-separated) that get the mail when a claim reaches HR. Blank = everyone in the 10MS HR/admin groups. Mail only: roles still come from 10MS.", "2026-01-01"],
       ["FINANCE_MAIL_TO", "", "Email addresses (comma-separated) that get the mail when a claim reaches Finance. Blank = everyone in the 10MS finance group. Mail only: roles still come from 10MS.", "2026-01-01"],
-      ["SETTLE_BEFORE_NEW_CLAIM", "Yes", "Yes: a new claim can't be submitted until the last paid one is confirmed received. No: claims can be submitted any time.", "2026-01-01"],
+      ["SETTLE_BEFORE_NEW_CLAIM", "Yes", "Yes: a new claim can't be submitted while the person, or a teammate on it, has a claim that is not yet paid and confirmed received. No: claims can be submitted any time.", "2026-01-01"],
       ["REQUEST_ID_PREFIX", "TA", "Prefix used when generating request numbers", "2026-01-01"],
     ],
   },

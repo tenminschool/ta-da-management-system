@@ -214,7 +214,8 @@ export function outsidePerDiemFor(policy: Policy, bandName: string, fromDate: st
 }
 
 /**
- * Whether someone must confirm their last paid claim reached them before raising a new one.
+ * Whether a new claim waits until the person, and every teammate on it, has no claim left that is
+ * not yet paid and confirmed received.
  * On unless an administrator sets SETTLE_BEFORE_NEW_CLAIM to No.
  */
 export function settleBeforeNewClaim(policy: Policy): boolean {

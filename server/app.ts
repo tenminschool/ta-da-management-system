@@ -1182,15 +1182,47 @@ async function currentSession(session: Session): Promise<Session> {
   };
 }
 
-async function awaitingAcknowledgement(employeeId: string): Promise<string[]> {
-  const rows = await readTab("Requests");
-  return rows
-    .map(toRequest)
-    // A team-child record is invisible to the teammate it's under and never
-    // shows them a "did you get paid" prompt, so it can't be what's blocking
-    // them either.
-    .filter((r) => r.employeeId === employeeId && r.status === "paid" && !r.paymentAck)
-    .map((r) => r.requestId);
+interface OpenClaim { requestId: string; employeeId: string; name: string; you: boolean }
+
+/**
+ * Claims that are not finished yet for the person filing, or for anyone they are adding to a
+ * team trip. A claim counts from the moment it is submitted until the person confirms the money
+ * reached them ("completed"): under review, returned, approved, payment processing, paid but not
+ * confirmed, and "never arrived" all count. A draft or a rejected claim does not. The claim being
+ * resubmitted, and its own per-traveller records, never block themselves.
+ */
+async function openClaims(draft: RequestDraft, selfId: string, excludeId = ""): Promise<OpenClaim[]> {
+  const people = new Map<string, string>([[selfId, ""]]);
+  for (const m of draft.travelType === "team" ? draft.teamMembers : []) if (m.employeeId) people.set(m.employeeId, m.name);
+
+  const all = (await readTab("Requests")).map(toRequest);
+  const hasChildren = new Set(all.map((r) => r.linkedTo).filter(Boolean));
+  const found: OpenClaim[] = [];
+  const seen = new Set<string>();
+  for (const r of all) {
+    if (["draft", "rejected", "completed"].includes(r.status)) continue;
+    if (excludeId && (r.requestId === excludeId || r.linkedTo === excludeId)) continue;
+    // Whose claim it is; an older team claim with no per-person records also covers its travellers.
+    const owners: [string, string][] = [[r.employeeId, r.employeeName]];
+    if (!r.linkedTo && !hasChildren.has(r.requestId)) for (const m of r.teamMembers) if (m.employeeId) owners.push([m.employeeId, m.name]);
+    for (const [id, name] of owners) {
+      if (!people.has(id) || seen.has(`${id}|${r.requestId}`)) continue;
+      seen.add(`${id}|${r.requestId}`);
+      found.push({ requestId: r.requestId, employeeId: id, name: name || people.get(id) || id, you: id === selfId });
+    }
+  }
+  return found;
+}
+
+function openClaimsMessage(open: OpenClaim[]): string {
+  const byPerson = new Map<string, OpenClaim[]>();
+  for (const o of open) byPerson.set(o.employeeId, [...(byPerson.get(o.employeeId) || []), o]);
+  return [...byPerson.values()].map((list) => {
+    const ids = list.map((o) => o.requestId).join(", ");
+    return list[0].you
+      ? `Your claim ${ids} is not finished yet. You can apply again once it is paid and you have confirmed receiving the money.`
+      : `${list[0].name}'s claim ${ids} is not finished yet. They can be added to a new claim once it is paid and they have confirmed receiving the money.`;
+  }).join(" ");
 }
 
 /**
@@ -1313,14 +1345,9 @@ app.post("/api/requests", requireAuth, handler(async (req, res) => {
   const computation = computeRequest(policy, draft, session);
 
   if (submit && settleBeforeNewClaim(policy)) {
-    const waiting = await awaitingAcknowledgement(req.session.employeeId);
-    if (waiting.length) {
-      res.status(400).json({
-        error:
-          `Please finish ${waiting.join(", ")} first — open it and tell us whether the payment reached you. ` +
-          "A new claim can be raised once that is answered.",
-        blockedBy: waiting,
-      });
+    const open = await openClaims(draft, req.session.employeeId);
+    if (open.length) {
+      res.status(400).json({ error: openClaimsMessage(open), blockedBy: [...new Set(open.map((o) => o.requestId))] });
       return;
     }
   }
@@ -1401,14 +1428,9 @@ app.put("/api/requests/:id", requireAuth, handler(async (req, res) => {
   // Paid only to the bKash number on the employee profile, never one typed into the form.
   draft.bkashNumber = req.session.accountNumber || "";
   if (submit && settleBeforeNewClaim(policy)) {
-    const waiting = (await awaitingAcknowledgement(req.session.employeeId))
-      .filter((id) => id !== existing.requestId);
-    if (waiting.length) {
-      res.status(400).json({
-        error:
-          `Please finish ${waiting.join(", ")} first — open it and tell us whether the payment reached you.`,
-        blockedBy: waiting,
-      });
+    const open = await openClaims(draft, req.session.employeeId, existing.requestId);
+    if (open.length) {
+      res.status(400).json({ error: openClaimsMessage(open), blockedBy: [...new Set(open.map((o) => o.requestId))] });
       return;
     }
   }

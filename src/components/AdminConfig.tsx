@@ -464,7 +464,7 @@ function SettleRule({
       ? rows.map((r) => (r === row ? { ...r, value } : r))
       : [...rows, {
           key: SETTLE_KEY, value,
-          description: "Yes: a new claim can't be submitted until the last paid one is confirmed received. No: claims can be submitted any time.",
+          description: "Yes: a new claim can't be submitted while the person, or a teammate on it, has a claim that is not yet paid and confirmed received. No: claims can be submitted any time.",
           effective_from: new Date().toISOString().slice(0, 10),
         }];
     try {
@@ -480,7 +480,7 @@ function SettleRule({
   return (
     <Card
       title="Settle before a new claim"
-      subtitle="Yes: after a claim is paid, the person has to confirm they received it before they can submit another one. No: they can submit new claims any time."
+      subtitle="Yes: a person can't submit a new claim, or be added to a team claim, while they have a claim that is not yet paid and confirmed received. Drafts and rejected claims don't count. No: they can submit new claims any time."
     >
       {error && <div className="mb-3"><Notice tone="error" items={[error]} /></div>}
       <div className="flex items-center gap-2" role="radiogroup" aria-label="Settle before a new claim">
