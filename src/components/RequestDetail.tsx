@@ -340,7 +340,7 @@ export default function RequestDetail({
           <Card title="Travel">
             <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
               <Row label="Type" value={r.scope === "inside" ? "Inside city" : "Outside city"} />
-              <Row label="Business unit" value={r.businessUnit || "Not recorded"} />
+              <Row label="Workplace group" value={r.businessUnit || "Not recorded"} />
               {/* Outside-city travel is a route; inside-city is just a city. */}
               <Row
                 label={r.scope === "inside" ? "City" : "Route"}

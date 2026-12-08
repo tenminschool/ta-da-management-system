@@ -201,7 +201,7 @@ app.get("/api/me", requireAuth, handler(async (req, res) => {
   let homeAddress = current.homeAddress || "";
   // The bKash number too: claims are paid only to the number on the profile.
   let accountNumber = current.accountNumber || "";
-  // And the business unit, which decides which Finance people hear about the claim.
+  // And the workplace group, which decides which Finance people hear about the claim.
   let businessUnit = current.businessUnit || "";
   if (own && sameAccount) { homeAddress = own.homeAddress; accountNumber = own.bkashNumber; businessUnit = own.businessUnit || businessUnit; }
   const paymentMethod = accountNumber ? "bKash" : "";
@@ -373,7 +373,7 @@ async function directoryPeople(token: string): Promise<DirectoryPerson[]> {
 }
 
 /**
- * Claims saved before the business unit was recorded get it from the claimant's 10MS record, the
+ * Claims saved before the workplace group was recorded get it from the claimant's 10MS record, the
  * first time anyone with a 10MS session opens them. It is written back once (only into a blank
  * cell), so every later list, filter and Finance mail already has it.
  */
@@ -403,7 +403,7 @@ async function fillBusinessUnits(records: RequestRecord[], token: string): Promi
       })
       .filter((x) => x.unit);
     if (blank.length > found.length) {
-      console.warn(`[business unit] ${blank.length - found.length} claim(s) still have no current_workplace_group on the claimant's 10MS record.`);
+      console.warn(`[workplace group] ${blank.length - found.length} claim(s) still have no current_workplace_group on the claimant's 10MS record.`);
     }
     for (const { r, unit } of found) r.businessUnit = unit;
     await Promise.all(found.map(({ r, unit }) => dbPool().query(
@@ -411,7 +411,7 @@ async function fillBusinessUnits(records: RequestRecord[], token: string): Promi
       [unit, r.requestId],
     )));
   } catch (err) {
-    console.warn("[business unit] could not fill older claims from the directory:", (err as Error).message);
+    console.warn("[workplace group] could not fill older claims from the directory:", (err as Error).message);
   }
 }
 
@@ -1280,7 +1280,7 @@ function childFromMain(main: RequestRecord, member: TeamMember, amount: number, 
     department: member.department,
     designation: member.designation,
     bkashNumber: member.bkashNumber,
-    // Their own company: a teammate from the other business unit is paid by that unit's Finance.
+    // Their own company: a teammate from the other workplace group is paid by that unit's Finance.
     businessUnit: member.businessUnit || main.businessUnit,
     travelType: "individual",
     teamMembers: [],

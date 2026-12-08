@@ -374,11 +374,11 @@ function DeskMailRecipients({
 }: { rows: Record<string, string>[]; cols: string[]; onSaved: (rows: Record<string, string>[]) => void }) {
   const KEYS = [
     { key: "HR_MAIL_TO", label: "HR desk", hint: "Gets the mail after the supervisor approves, and when someone asks to unlock an older date." },
-    { key: "FINANCE_MAIL_TO", label: "Finance — all business units", hint: "Gets the Finance mail for every claim, whichever business unit the claimant is in." },
+    { key: "FINANCE_MAIL_TO", label: "Finance — all workplace groups", hint: "Gets the Finance mail for every claim, whichever workplace group the claimant is in." },
     ...BUSINESS_UNITS.map((u) => ({
       key: u.mailKey,
       label: `Finance — ${u.label}`,
-      hint: `Also gets the Finance mail when the claimant's business unit is ${u.label}.`,
+      hint: `Also gets the Finance mail when the claimant's workplace group is ${u.label}.`,
     })),
   ];
   const current = (k: string) => rows.find((r) => r.key === k)?.value ?? "";
@@ -418,16 +418,17 @@ function DeskMailRecipients({
   return (
     <Card
       title="Who gets the HR and Finance emails"
-      subtitle="Type the email addresses that should be mailed at each desk, separated by commas. When a claim reaches Finance, the mail goes to the all-units list plus the list for the claimant's business unit; if all the Finance lists are blank, everyone in the 10MS finance group is mailed instead. This is only about email — roles and permissions still come from 10MS."
+      subtitle="Type the email addresses that should be mailed at each desk, separated by commas. When a claim reaches Finance, the mail goes to the all-groups list plus the list for the claimant's workplace group; if all the Finance lists are blank, everyone in the 10MS finance group is mailed instead. This is only about email — roles and permissions still come from 10MS."
     >
       {error && <div className="mb-3"><Notice tone="error" items={[error]} /></div>}
       {saved && <div className="mb-3"><Notice tone="info" items={["Saved — new mails use these addresses."]} /></div>}
-      <div className="space-y-4">
+      {/* Two side by side on a wide screen: the boxes rarely hold more than a few addresses. */}
+      <div className="grid gap-4 lg:grid-cols-2">
         {KEYS.map(({ key, label, hint }) => (
-          <label key={key} className="block">
+          <label key={key} className="block min-w-0">
             <span className="mb-1 block text-sm font-semibold text-slate-700">{label}</span>
             <textarea
-              className="field !h-auto min-h-20"
+              className="field !h-auto min-h-0 resize-y"
               rows={2}
               placeholder="name@10minuteschool.com, other@10minuteschool.com"
               value={values[key]}

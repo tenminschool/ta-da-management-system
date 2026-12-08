@@ -36,7 +36,7 @@ export default function RequestList({
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [department, setDepartment] = useState("");
-  /** A business unit name, NO_UNIT for claims saved before units were recorded, or "" for all. */
+  /** A workplace group name, NO_UNIT for claims saved before units were recorded, or "" for all. */
   const [unit, setUnit] = useState("");
   const [travelScope, setTravelScope] = useState("");
   const [waiting, setWaiting] = useState("");
@@ -158,58 +158,59 @@ export default function RequestList({
               )}
             </span>
           )}
-          <div className="flex flex-col gap-2 sm:flex-row sm:gap-3">
+          {/* One grid for the search and every filter, so each gets a sensible width on any screen. */}
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3 lg:grid-cols-4">
             <SearchInput
-              className="flex-1"
+              className="min-w-0 sm:col-span-2"
               value={q}
               onChange={setQ}
               placeholder={showFilters ? "Name, employee ID, request ID, city or purpose" : "Search ID, city or purpose"}
             />
-            <select className="field sm:w-52" value={status} onChange={(e) => setStatus(e.target.value)}>
+            <select className="field min-w-0" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status">
               <option value="">All statuses</option>
               {Object.entries(STATUS_LABEL).map(([k, v]) => (
                 <option key={k} value={k}>{v}</option>
               ))}
             </select>
+
+            {(showFilters || selectable) && (units.length > 0 || hasNoUnit) && (
+              <select
+                className="field min-w-0"
+                value={unit}
+                // What is ticked must stay what is on screen, so a new unit starts a fresh selection.
+                onChange={(e) => { setUnit(e.target.value); setPicked(new Set()); }}
+                aria-label="Workplace group"
+              >
+                <option value="">All workplace groups</option>
+                {units.map((u) => (
+                  <option key={u} value={u}>{u}</option>
+                ))}
+                {hasNoUnit && <option value={NO_UNIT}>Workplace group not recorded</option>}
+              </select>
+            )}
+
+            {showFilters && (
+              <>
+                <select className="field min-w-0" value={department} onChange={(e) => setDepartment(e.target.value)} aria-label="Department">
+                  <option value="">All departments</option>
+                  {departments.map((d) => (
+                    <option key={d} value={d}>{d}</option>
+                  ))}
+                </select>
+                <select className="field min-w-0" value={waiting} onChange={(e) => setWaiting(e.target.value)} aria-label="Stage">
+                  <option value="">Any stage</option>
+                  {waitingOptions.map((w) => (
+                    <option key={w} value={w}>Waiting on: {w}</option>
+                  ))}
+                </select>
+                <select className="field min-w-0" value={travelScope} onChange={(e) => setTravelScope(e.target.value)} aria-label="Inside or outside city">
+                  <option value="">Inside & outside</option>
+                  <option value="inside">Inside city</option>
+                  <option value="outside">Outside city</option>
+                </select>
+              </>
+            )}
           </div>
-
-          {(showFilters || selectable) && (units.length > 0 || hasNoUnit) && (
-            <select
-              className="field"
-              value={unit}
-              // What is ticked must stay what is on screen, so a new unit starts a fresh selection.
-              onChange={(e) => { setUnit(e.target.value); setPicked(new Set()); }}
-              aria-label="Business unit"
-            >
-              <option value="">All business units</option>
-              {units.map((u) => (
-                <option key={u} value={u}>{u}</option>
-              ))}
-              {hasNoUnit && <option value={NO_UNIT}>Business unit not recorded</option>}
-            </select>
-          )}
-
-          {showFilters && (
-            <div className="flex flex-col gap-2 sm:flex-row sm:gap-3">
-              <select className="field sm:flex-1" value={department} onChange={(e) => setDepartment(e.target.value)}>
-                <option value="">All departments</option>
-                {departments.map((d) => (
-                  <option key={d} value={d}>{d}</option>
-                ))}
-              </select>
-              <select className="field sm:flex-1" value={waiting} onChange={(e) => setWaiting(e.target.value)}>
-                <option value="">Any stage</option>
-                {waitingOptions.map((w) => (
-                  <option key={w} value={w}>Waiting on: {w}</option>
-                ))}
-              </select>
-              <select className="field sm:w-44" value={travelScope} onChange={(e) => setTravelScope(e.target.value)}>
-                <option value="">Inside & outside</option>
-                <option value="inside">Inside city</option>
-                <option value="outside">Outside city</option>
-              </select>
-            </div>
-          )}
 
           {quickFilters?.length && (
             <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">

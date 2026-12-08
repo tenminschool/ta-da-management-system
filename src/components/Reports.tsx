@@ -57,7 +57,7 @@ export default function Reports({
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [department, setDepartment] = useState("");
-  /** A business unit name, "__none" for claims saved before units were recorded, or "" for all. */
+  /** A workplace group name, "__none" for claims saved before units were recorded, or "" for all. */
   const [unit, setUnit] = useState("");
   const [member, setMember] = useState(""); // employeeId
   const [memberQuery, setMemberQuery] = useState("");
@@ -231,7 +231,7 @@ export default function Reports({
     filters: [
       ["Claims counted by", BASIS[basis].label],
       ["Period", period],
-      ["Business unit", unit === "__none" ? "Not recorded" : unit || "All business units"],
+      ["Workplace group", unit === "__none" ? "Not recorded" : unit || "All workplace groups"],
       ["Department", department || "All departments"],
       ["Travel requirement", travel ? TRAVEL[travel] : "All"],
       ...(selectedMember ? [["Member", selectedMember.name] as [string, string]] : []),
@@ -273,7 +273,7 @@ export default function Reports({
           </p>
           <p className="mt-0.5 text-xs text-slate-500">
             {BASIS[basis].label.toLowerCase()} · {period}
-            {unit ? ` · ${unit === "__none" ? "business unit not recorded" : unit}` : ""}
+            {unit ? ` · ${unit === "__none" ? "workplace group not recorded" : unit}` : ""}
             {department ? ` · ${department}` : " · all departments"}
             {travel ? ` · ${TRAVEL[travel]}` : ""}
           </p>
@@ -319,9 +319,9 @@ export default function Reports({
           </label>
           {(units.length > 0 || hasNoUnit) && (
             <label className="block">
-              <span className="label">Business unit</span>
+              <span className="label">Workplace group</span>
               <select className="field" value={unit} onChange={(e) => setUnit(e.target.value)}>
-                <option value="">All business units</option>
+                <option value="">All workplace groups</option>
                 {units.map((u) => (
                   <option key={u} value={u}>{u}</option>
                 ))}
