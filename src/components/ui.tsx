@@ -111,7 +111,7 @@ const STATUS_STYLE: Record<Status, string> = {
 
 export function StatusBadge({ status }: { status: Status }) {
   return (
-    <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${STATUS_STYLE[status] || STATUS_STYLE.draft}`}>
+    <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${STATUS_STYLE[status] || STATUS_STYLE.draft}`}>
       {STATUS_LABEL[status] || status}
     </span>
   );

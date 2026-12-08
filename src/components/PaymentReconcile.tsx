@@ -152,7 +152,7 @@ export default function PaymentReconcileModal({
                         <td className="whitespace-nowrap px-2 py-2 font-medium text-slate-800">
                           {m.requestId}
                           {m.requestStatus === "payment_disputed" && (
-                            <span className="ml-1.5 rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-600">re-pay</span>
+                            <span className="ml-1.5 whitespace-nowrap rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-600">re-pay</span>
                           )}
                         </td>
                         <td className="px-2 py-2 text-slate-600">{m.employeeName}</td>
@@ -160,7 +160,7 @@ export default function PaymentReconcileModal({
                         <td className="whitespace-nowrap px-2 py-2 text-right text-slate-600"><Money value={m.expectedAmount} currency={currency} /></td>
                         <td className="whitespace-nowrap px-2 py-2 text-right font-medium text-slate-800"><Money value={m.fileAmount} currency={currency} /></td>
                         <td className="whitespace-nowrap px-2 py-2">
-                          <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${CONFIDENCE[m.confidence].cls}`}>
+                          <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${CONFIDENCE[m.confidence].cls}`}>
                             {CONFIDENCE[m.confidence].text}
                           </span>
                         </td>

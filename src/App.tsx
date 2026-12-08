@@ -388,7 +388,7 @@ export default function App() {
               <Icon size={16} />
               <span className="flex-1 text-left">{label}</span>
               {badge ? (
-                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-700">{badge}</span>
+                <span className="whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-700">{badge}</span>
               ) : null}
             </button>
           ))}

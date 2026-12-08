@@ -138,7 +138,7 @@ export default function RequestDetail({
               <h1 className="font-mono text-base font-bold text-slate-900 sm:text-lg">{shownRequestId(r.requestId)}</h1>
               <StatusBadge status={r.status} />
               {detail.group && (
-                <span className="rounded-full bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-700 ring-1 ring-sky-200">Group claim</span>
+                <span className="whitespace-nowrap rounded-full bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-700 ring-1 ring-sky-200">Group claim</span>
               )}
             </div>
             <p className="mt-1 text-sm text-slate-500">
@@ -390,7 +390,7 @@ export default function RequestDetail({
                   <span>
                     <span className="font-medium text-slate-800">{r.employeeName}</span>
                     <span className="ml-2 text-xs text-slate-400">{r.employeeId} · {r.designation}</span>
-                    <span className="ml-2 rounded-full bg-brand-50 px-2 py-0.5 text-[10px] font-semibold text-brand-700">Applicant</span>
+                    <span className="ml-2 whitespace-nowrap rounded-full bg-brand-50 px-2 py-0.5 text-[10px] font-semibold text-brand-700">Applicant</span>
                   </span>
                   <span className="text-xs font-semibold text-slate-500">Band {r.band} · {r.department}</span>
                 </li>
@@ -498,7 +498,7 @@ export default function RequestDetail({
                     <li key={t.stage} className="rounded-xl border border-slate-200 p-3">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-sm font-semibold text-slate-800">{t.stage}</span>
-                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${
+                        <span className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${
                           ["Approved", "Paid", "Submitted", "Settled"].includes(t.status)
                             ? "bg-emerald-50 text-emerald-700"
                             : t.status === "—"

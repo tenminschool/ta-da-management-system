@@ -125,7 +125,7 @@ export default function VehicleRegistrations({ policy, canDelete = false }: { po
                         </a>
                       )}
                     </div>
-                    <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${STATUS_STYLE[v.status]}`}>
+                    <span className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${STATUS_STYLE[v.status]}`}>
                       {v.status}
                     </span>
                   </div>
@@ -185,7 +185,7 @@ export default function VehicleRegistrations({ policy, canDelete = false }: { po
                         <Money value={rateFor(v)} currency={currency} />/km
                       </td>
                       <td className="px-3 py-3">
-                        <span className={`rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${STATUS_STYLE[v.status]}`}>
+                        <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${STATUS_STYLE[v.status]}`}>
                           {v.status}
                         </span>
                         {v.status !== "pending" && v.reviewNote && (
