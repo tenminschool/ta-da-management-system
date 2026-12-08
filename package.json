@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx server.ts",
     "db:setup": "tsx scripts/setup-db.ts",
-    "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs && mkdir -p dist/server-assets && cp server/assets/payment-template.xlsx dist/server-assets/",
+    "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs && mkdir -p dist/server-assets && cp server/assets/payment-template.xls dist/server-assets/",
     "start": "NODE_ENV=production node dist/server.cjs",
     "lint": "tsc --noEmit",
     "vercel-build": "vite build"
@@ -22,7 +22,8 @@
     "pdfjs-dist": "^6.5.438",
     "pg": "^8.23.1",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.14",

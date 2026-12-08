@@ -13,6 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express, { type NextFunction, type Request, type Response } from "express";
 import ExcelJS from "exceljs";
+import { buildPaymentFile } from "./paymentFile.js";
 
 import {
   apiCalls, appendRow, clearRow, dbPool, getHeaders, initDatabase, readTab, readTabs, replaceTabRows, resetApiCalls, tableName, updateRow,
@@ -666,10 +667,9 @@ app.get("/api/requests/:id", requireAuth, handler(async (req, res) => {
 // ── Payment export (the bKash bulk-disbursement file) ───────────────────────
 
 /**
- * bKash's own bulk-disbursement workbook: Finance fills in Wallet No and
- * Principal Amount on the Client sheet, and every other sheet's formulas
- * (fees, the summary, the final upload format) recalculate from those in
- * Excel. Read once and reused — the template file on disk never changes.
+ * bKash's own bulk-disbursement workbook, as an .xls: one row per payout on every sheet, with
+ * the fees and totals already worked out (see server/paymentFile.ts). The template is read once
+ * and reused — the file on disk never changes.
  *
  * This server runs both as plain ESM (`tsx` in dev, and Vercel's function
  * builder) and as an esbuild CJS bundle (the self-hosted build) — and
@@ -681,8 +681,8 @@ app.get("/api/requests/:id", requireAuth, handler(async (req, res) => {
  */
 declare const __dirname: string | undefined;
 const PAYMENT_TEMPLATE_PATH = typeof __dirname !== "undefined"
-  ? path.join(__dirname, "server-assets", "payment-template.xlsx")
-  : path.join(path.dirname(fileURLToPath(import.meta.url)), "assets", "payment-template.xlsx");
+  ? path.join(__dirname, "server-assets", "payment-template.xls")
+  : path.join(path.dirname(fileURLToPath(import.meta.url)), "assets", "payment-template.xls");
 let paymentTemplateBuffer: Buffer | null = null;
 async function paymentTemplate(): Promise<Buffer> {
   if (!paymentTemplateBuffer) paymentTemplateBuffer = await readFile(PAYMENT_TEMPLATE_PATH);
@@ -749,25 +749,12 @@ app.post("/api/requests/payment-export", requireAuth, handler(async (req, res) =
     return;
   }
 
-  const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(await paymentTemplate());
-  // Values were written by us, not by Excel, so nothing is marked dirty —
-  // without this the Final/Fee/bKash sheets would open still showing blank.
-  workbook.calcProperties.fullCalcOnLoad = true;
-  const client = workbook.getWorksheet("Client");
-  if (!client) throw new Error("The payment template is missing its Client sheet.");
-  payouts.forEach((p, i) => {
-    const row = 4 + i;
-    client.getCell(`B${row}`).value = p.wallet;
-    client.getCell(`C${row}`).value = p.principal;
-  });
-
-  const buffer = await workbook.xlsx.writeBuffer();
-  res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-  res.setHeader("Content-Disposition", `attachment; filename="bkash-payment-${nowISO().slice(0, 10)}.xlsx"`);
+  const buffer = buildPaymentFile(await paymentTemplate(), payouts);
+  res.setHeader("Content-Type", "application/vnd.ms-excel");
+  res.setHeader("Content-Disposition", `attachment; filename="bkash-payment-${nowISO().slice(0, 10)}.xls"`);
   if (skipped.length) res.setHeader("X-Skipped-Ids", encodeURIComponent(skipped.join(",")));
   if (skippedTravellers.length) res.setHeader("X-Skipped-Travellers", encodeURIComponent(skippedTravellers.join(",")));
-  res.send(Buffer.from(buffer));
+  res.send(buffer);
 }));
 
 // ── One claim per person per date ───────────────────────────────────────────
