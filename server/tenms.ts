@@ -209,9 +209,9 @@ export async function searchAdmins(
       supervisor: str(u.supervisor),
       supervisorEmail: str(u.supervisor_email).toLowerCase(),
       supervisorEmployeeId: str(u.supervisor_employee_id),
-      userId: str(u.id),
+      userId: typeof u.id === "number" ? String(u.id) : str(u.id),
       bkashNumber: bkashOf(u.bkash_number),
-      businessUnit: nameOf(u.current_workplace_group),
+      businessUnit: workplaceGroupIn(u),
     }))
     .filter((p) => p.employeeId && p.name);
 }
@@ -349,7 +349,7 @@ export async function fetchOwnGroups(accessToken: string): Promise<{ email: stri
       email,
       homeAddress: addressOf(user?.present_address),
       bkashNumber: bkashOf(user?.bkash_number),
-      businessUnit: nameOf(user?.current_workplace_group),
+      businessUnit: workplaceGroupIn(user),
       groups: Array.isArray(groups) ? groups.filter((g): g is string => typeof g === "string").map((g) => g.trim().toLowerCase()) : [],
     };
   } catch (err) {
@@ -448,20 +448,55 @@ export interface DirectoryPerson {
 }
 
 /**
- * `current_workplace_group` from someone's full 10MS profile (`/v1/admin/profile/{userId}`): the
- * directory listing does not always include it. Blank when the profile has none or cannot be read.
+ * The workplace group ("10MS Limited", "10MS Learning Center Limited") anywhere in a 10MS record:
+ * `current_workplace_group` itself, or a field like it nested one or two levels down, as a plain
+ * string or an object with a name. An id-only value is skipped.
  */
-export async function profileWorkplaceGroup(accessToken: string, userId: string): Promise<string> {
-  if (!userId) return "";
+export function workplaceGroupIn(record: unknown, depth = 0): string {
+  if (!record || typeof record !== "object" || Array.isArray(record) || depth > 3) return "";
+  const o = record as Record<string, unknown>;
+  const direct = nameOf(o.current_workplace_group);
+  if (direct && !/^[\d-]+$/.test(direct)) return direct;
+  for (const [k, v] of Object.entries(o)) {
+    if (!/workplace_?group/i.test(k) || /_id$|Id$/.test(k)) continue;
+    const n = nameOf(v);
+    if (n && !/^[\d-]+$/.test(n)) return n;
+  }
+  for (const v of Object.values(o)) {
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      const n = workplaceGroupIn(v, depth + 1);
+      if (n) return n;
+    }
+  }
+  return "";
+}
+
+/** A 10MS user record out of a response body, wherever it sits under `data`. */
+function userIn(body: unknown): Record<string, unknown> | undefined {
+  const data = (body as { data?: unknown })?.data;
+  if (!data || typeof data !== "object") return undefined;
+  const d = data as Record<string, unknown>;
+  return (d.user && typeof d.user === "object" ? d.user : d) as Record<string, unknown>;
+}
+
+/**
+ * Someone's full 10MS profile (`/v1/admin/profile/{userId}`), which carries fields the directory
+ * listing can leave out. `status` is the HTTP status (0 when it could not be reached).
+ */
+export async function readProfile(accessToken: string, userId: string): Promise<{ status: number; user?: Record<string, unknown> }> {
+  if (!userId) return { status: 0 };
   try {
     const res = await ask(`/v1/admin/profile/${encodeURIComponent(userId)}`, accessToken);
-    if (!res.ok) return "";
-    const body = (await res.json()) as { data?: { user?: Record<string, unknown> } & Record<string, unknown> };
-    const user = (body?.data?.user ?? body?.data) as Record<string, unknown> | undefined;
-    return nameOf(user?.current_workplace_group);
+    if (!res.ok) return { status: res.status };
+    return { status: res.status, user: userIn(await res.json()) };
   } catch {
-    return "";
+    return { status: 0 };
   }
+}
+
+/** `current_workplace_group` from someone's full 10MS profile; blank when it has none or cannot be read. */
+export async function profileWorkplaceGroup(accessToken: string, userId: string): Promise<string> {
+  return workplaceGroupIn((await readProfile(accessToken, userId)).user);
 }
 
 /**
@@ -504,8 +539,8 @@ export async function listDirectoryPeople(accessToken: string): Promise<Director
         name: str(o.name),
         department: str(o.current_department) || str(o.department),
         travelRequirement: str(o.travel_requirement),
-        businessUnit: nameOf(o.current_workplace_group),
-        userId: str(o.id),
+        businessUnit: workplaceGroupIn(o),
+        userId: typeof o.id === "number" ? String(o.id) : str(o.id),
       });
     }
     if (list.length < PAGE || fresh === 0) break;
