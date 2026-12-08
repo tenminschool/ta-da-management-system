@@ -57,6 +57,8 @@ export default function Reports({
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [department, setDepartment] = useState("");
+  /** A business unit name, "__none" for claims saved before units were recorded, or "" for all. */
+  const [unit, setUnit] = useState("");
   const [member, setMember] = useState(""); // employeeId
   const [memberQuery, setMemberQuery] = useState("");
   const [travel, setTravel] = useState<"" | Travel>("");
@@ -104,6 +106,12 @@ export default function Reports({
     [rows],
   );
 
+  const units = useMemo(
+    () => [...new Set(rows.map((r) => r.businessUnit).filter(Boolean))].sort(),
+    [rows],
+  );
+  const hasNoUnit = useMemo(() => rows.some((r) => !r.businessUnit), [rows]);
+
   // Everything the date range and department narrow it to — kept separate
   // from the member filter so the member picker and the top-5 ranking can
   // still see the whole department, not just whoever is currently selected.
@@ -111,6 +119,7 @@ export default function Reports({
     const on = BASIS[basis].of;
     return rows.filter((r) => {
       if (department && r.department !== department) return false;
+      if (unit && (unit === "__none" ? !!r.businessUnit : r.businessUnit !== unit)) return false;
       if (travel && travelOf(r) !== travel) return false;
       const date = on(r);
       // A claim with no date on the chosen basis has not reached that stage —
@@ -120,7 +129,7 @@ export default function Reports({
       if (to && date > to) return false;
       return true;
     });
-  }, [rows, basis, from, to, department, travel, travelOf]);
+  }, [rows, basis, from, to, department, unit, travel, travelOf]);
 
   const claims = useMemo(
     () => (member ? departmentClaims.filter((r) => r.employeeId === member) : departmentClaims),
@@ -222,6 +231,7 @@ export default function Reports({
     filters: [
       ["Claims counted by", BASIS[basis].label],
       ["Period", period],
+      ["Business unit", unit === "__none" ? "Not recorded" : unit || "All business units"],
       ["Department", department || "All departments"],
       ["Travel requirement", travel ? TRAVEL[travel] : "All"],
       ...(selectedMember ? [["Member", selectedMember.name] as [string, string]] : []),
@@ -263,6 +273,7 @@ export default function Reports({
           </p>
           <p className="mt-0.5 text-xs text-slate-500">
             {BASIS[basis].label.toLowerCase()} · {period}
+            {unit ? ` · ${unit === "__none" ? "business unit not recorded" : unit}` : ""}
             {department ? ` · ${department}` : " · all departments"}
             {travel ? ` · ${TRAVEL[travel]}` : ""}
           </p>
@@ -280,7 +291,7 @@ export default function Reports({
 
       {/* One slim row: the filters sit above the figures on every scroll, so they stay small. */}
       <div className="card p-3 print:hidden [&_.field]:!h-8 [&_.field]:!py-0 [&_.field]:!text-xs [&_.label]:!mb-0.5 [&_.label]:!text-[11px]">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           <label className="block">
             <span className="label">Count claims by</span>
             <select className="field" value={basis} onChange={(e) => setBasis(e.target.value as Basis)}>
@@ -306,6 +317,18 @@ export default function Reports({
               ))}
             </select>
           </label>
+          {(units.length > 0 || hasNoUnit) && (
+            <label className="block">
+              <span className="label">Business unit</span>
+              <select className="field" value={unit} onChange={(e) => setUnit(e.target.value)}>
+                <option value="">All business units</option>
+                {units.map((u) => (
+                  <option key={u} value={u}>{u}</option>
+                ))}
+                {hasNoUnit && <option value="__none">Not recorded</option>}
+              </select>
+            </label>
+          )}
           <label className="block">
             <span className="label">Department</span>
             <select className="field" value={department} onChange={(e) => setDepartment(e.target.value)}>
@@ -366,10 +389,10 @@ export default function Reports({
         {directory && !directoryHasTravel && (
           <p className="mt-2 text-xs text-amber-700">The 10MS directory did not return a travel requirement for anyone, so this filter has nothing to group by yet.</p>
         )}
-        {(from || to || department || travel || basis !== "submitted") && (
+        {(from || to || department || unit || travel || basis !== "submitted") && (
           <button
             className="mt-2 text-xs font-semibold text-brand-600 hover:underline"
-            onClick={() => { setFrom(""); setTo(""); setDepartment(""); setTravel(""); setBasis("submitted"); }}
+            onClick={() => { setFrom(""); setTo(""); setDepartment(""); setUnit(""); setTravel(""); setBasis("submitted"); }}
           >
             Clear filters
           </button>

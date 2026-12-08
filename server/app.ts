@@ -20,7 +20,7 @@ import {
   withLock, type Row,
 } from "./db.js";
 import { hasRole, signToken, verifyToken, type Session } from "./auth.js";
-import { addressOf, bandForPosition, bkashOf, fetchOwnGroups, listDirectoryPeople, type DirectoryPerson, fetchPermissions, GROUP_FOR_ROLE, PERMISSION_FOR_ROLE, profileBkash, resolveSupervisor, searchAdmins, TenMSVerifyError, verifyAccessToken } from "./tenms.js";
+import { addressOf, bandForPosition, bkashOf, fetchOwnGroups, listDirectoryPeople, nameOf, type DirectoryPerson, fetchPermissions, GROUP_FOR_ROLE, PERMISSION_FOR_ROLE, profileBkash, resolveSupervisor, searchAdmins, TenMSVerifyError, verifyAccessToken } from "./tenms.js";
 import { documentFileName, MAX_UPLOAD_BYTES, planUpload, UploadError } from "./uploads.js";
 import { planClaimMail, planUnlockMail, planVehicleMail } from "./mail.js";
 import {
@@ -160,6 +160,7 @@ app.post("/api/auth/tenms", handler(async (req, res) => {
     department: hr.department || hr.current_department || "",
     designation: hr.current_hr_position || hr.designation || hr.job_role || "",
     workplace: workplaceOf(hr.current_workplace),
+    businessUnit: nameOf(hr.current_business_unit),
     homeAddress: addressOf(hr.present_address),
     picture: /^https?:\/\//i.test(hr.profile_img || profile.picture || "") ? (hr.profile_img || profile.picture || "") : "",
     lineManagerId,
@@ -200,16 +201,18 @@ app.get("/api/me", requireAuth, handler(async (req, res) => {
   let homeAddress = current.homeAddress || "";
   // The bKash number too: claims are paid only to the number on the profile.
   let accountNumber = current.accountNumber || "";
-  if (own && sameAccount) { homeAddress = own.homeAddress; accountNumber = own.bkashNumber; }
+  // And the business unit, which decides which Finance people hear about the claim.
+  let businessUnit = current.businessUnit || "";
+  if (own && sameAccount) { homeAddress = own.homeAddress; accountNumber = own.bkashNumber; businessUnit = own.businessUnit || businessUnit; }
   const paymentMethod = accountNumber ? "bKash" : "";
   if (own && sameAccount) {
     // Roles change only when the permission list was read too; the profile fields always refresh.
     if (permissions) roles = rolesFor(own.groups, permissions);
     const { expiresAt: _e, ...base } = req.session;
-    token = signToken({ ...base, roles, homeAddress, accountNumber, paymentMethod });
+    token = signToken({ ...base, roles, homeAddress, accountNumber, paymentMethod, businessUnit });
   }
   const { expiresAt, ...fresh } = current;
-  res.json({ token, user: { ...fresh, roles, homeAddress, accountNumber, paymentMethod, managesOthers: manages } });
+  res.json({ token, user: { ...fresh, roles, homeAddress, accountNumber, paymentMethod, businessUnit, managesOthers: manages } });
 }));
 
 // ── Reference data ──────────────────────────────────────────────────────────
@@ -866,6 +869,7 @@ async function withTeamContacts(draft: RequestDraft, token: string): Promise<Req
         bkashOnProfile: !!looked.bkashNumber,
         supervisorEmail: supervisorEmail || m.supervisorEmail || "",
         supervisorId: supervisorId || m.supervisorId || "",
+        businessUnit: found?.businessUnit || "",
       };
     } catch (err) {
       console.warn(`[mail] could not look up team member ${m.employeeId}:`, (err as Error).message);
@@ -1072,6 +1076,7 @@ function buildRecord(
     companyAmountsBy: base.companyAmountsBy ?? "",
     companyAmountsAt: base.companyAmountsAt ?? "",
     linkedTo: base.linkedTo ?? "",
+    businessUnit: base.businessUnit ?? session.businessUnit ?? "",
   };
 }
 
@@ -1224,6 +1229,8 @@ function childFromMain(main: RequestRecord, member: TeamMember, amount: number, 
     department: member.department,
     designation: member.designation,
     bkashNumber: member.bkashNumber,
+    // Their own company: a teammate from the other business unit is paid by that unit's Finance.
+    businessUnit: member.businessUnit || main.businessUnit,
     travelType: "individual",
     teamMembers: [],
     teamSize: 1,

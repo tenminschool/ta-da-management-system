@@ -14,7 +14,7 @@
  *
  * Mail never blocks a claim: a failure is logged and the request goes on.
  */
-import type { MailBatch, RequestRecord, UnlockRequest, VehicleRegistration } from "../shared/types.js";
+import { businessUnitOf, type MailBatch, type RequestRecord, type UnlockRequest, type VehicleRegistration } from "../shared/types.js";
 import { GROUP_FOR_ROLE, listDirectoryMembers, type DirectoryMember } from "./tenms.js";
 import { loadPolicy } from "./store.js";
 import { cfgStr } from "../shared/policy.js";
@@ -132,6 +132,28 @@ async function recipientsFor(record: RequestRecord, event: ClaimEvent, token: st
       if (!r.reports.includes(t.name)) r.reports.push(t.name);
     }
   };
+  /**
+   * Finance mail follows the claimant's business unit: the people typed for every unit
+   * (FINANCE_MAIL_TO) plus the people typed for this claim's unit. When none are typed for
+   * either, it falls back to everyone at the Finance desk.
+   */
+  const addFinance = async () => {
+    const policy = await loadPolicy();
+    const unit = businessUnitOf(record.businessUnit);
+    const typed = [...new Set([
+      ...configuredEmails(cfgStr(policy, "FINANCE_MAIL_TO", "")),
+      ...(unit ? configuredEmails(cfgStr(policy, unit.mailKey, "")) : []),
+    ])];
+    if (!typed.length) {
+      await addDesk(["finance"], "Finance", ["finance"]);
+      return;
+    }
+    for (const email of typed) {
+      const r = get(email);
+      r.desk = "Finance";
+      r.act = true;
+    }
+  };
   /** `acts`: the roles whose members have to act now; the rest are only informed. */
   const addDesk = async (roles: DeskRole[], desk: "HR" | "Finance", acts: DeskRole[]) => {
     for (const role of roles) {
@@ -156,7 +178,7 @@ async function recipientsFor(record: RequestRecord, event: ClaimEvent, token: st
       // After the line manager, both HR-role and admin-role holders can decide it.
       await addDesk(["admin", "hr"], "HR", ["admin", "hr"]);
     } else if (event.stage === "admin_review") {
-      await addDesk(["finance"], "Finance", ["finance"]);
+      await addFinance();
     } else if (event.stage === "finance_review") {
       addTravellers();
     }

@@ -98,6 +98,8 @@ export interface SessionUser {
   lineManagerId: string;
   /** The line manager's email, when resolved from the HR record's supervisor name at sign-in. */
   lineManagerEmail?: string;
+  /** The company this person belongs to (`current_business_unit` on the 10MS record), e.g. "10MS Limited". */
+  businessUnit?: string;
   roles: Role[];
   paymentMethod: string;
   accountNumber: string;
@@ -218,6 +220,8 @@ export interface TeamMember {
   supervisorEmail?: string;
   /** Their own line manager's employee ID — the person who approves this traveller's own claim. */
   supervisorId?: string;
+  /** Their business unit, read from their profile when the claim is submitted (not stored on the team list). */
+  businessUnit?: string;
 }
 
 /** One email, ready to send. */
@@ -517,6 +521,11 @@ export interface RequestRecord {
    * it's invisible to the teammate it's under — Finance/Admin/HR only.
    */
   linkedTo: string;
+  /**
+   * The claimant's business unit (`current_business_unit` on their 10MS record) when the claim
+   * was saved, e.g. "10MS Limited" or "10MS Learning Center Limited". Blank on older claims.
+   */
+  businessUnit: string;
 }
 
 /** One request = one row in the Approvals tab, with a column group per desk. */
@@ -552,3 +561,21 @@ export interface ApprovalRow {
   lastActionAt: string;
 }
 
+
+/**
+ * The business units Finance mail is split by. A claim's unit is matched on its name, so
+ * "10MS Learning Center Limited" and "10 MS Learning Centre Ltd." land in the same place.
+ */
+export const BUSINESS_UNITS = [
+  { key: "learning_center", label: "10MS Learning Center Limited", mailKey: "FINANCE_MAIL_TO_LEARNING_CENTER" },
+  { key: "limited", label: "10MS Limited", mailKey: "FINANCE_MAIL_TO_LIMITED" },
+] as const;
+
+/** Which of BUSINESS_UNITS a unit name belongs to; undefined when it is blank or another company. */
+export function businessUnitOf(name: string | undefined) {
+  const n = String(name || "").toLowerCase().replace(/[^a-z]/g, "");
+  if (!n) return undefined;
+  if (n.includes("learning")) return BUSINESS_UNITS[0];
+  if (n.includes("limited") || n.includes("ltd")) return BUSINESS_UNITS[1];
+  return undefined;
+}

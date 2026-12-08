@@ -121,6 +121,8 @@ export interface TenMSRecord {
   profile_img?: string;
   /** Where the person works now, e.g. an office name. */
   current_workplace?: unknown;
+  /** The company they belong to, e.g. "10MS Limited": a plain string, or an object with a name. */
+  current_business_unit?: unknown;
   /** Their home address, as the record holds it: a plain string, or an object of address parts. */
   present_address?: unknown;
   groups?: string[];
@@ -156,6 +158,20 @@ export interface TenMSPerson {
   userId: string;
   /** `bkash_number` on their record, as 01XXXXXXXXX; blank when missing. Server-side only. */
   bkashNumber: string;
+  /** `current_business_unit` on their record, e.g. "10MS Limited"; blank when missing. */
+  businessUnit: string;
+}
+
+/** A name out of a field that is either a plain string or an object such as `{ id, name }`. */
+export function nameOf(value: unknown): string {
+  if (typeof value === "string") return value.trim();
+  if (value && typeof value === "object") {
+    const o = value as Record<string, unknown>;
+    for (const k of ["name", "title", "label", "value"]) if (typeof o[k] === "string" && (o[k] as string).trim()) return (o[k] as string).trim();
+    const first = Object.values(o).find((v) => typeof v === "string" && v.trim() && !/^\d+$/.test(v.trim()));
+    if (typeof first === "string") return first.trim();
+  }
+  return "";
 }
 
 /**
@@ -195,6 +211,7 @@ export async function searchAdmins(
       supervisorEmployeeId: str(u.supervisor_employee_id),
       userId: str(u.id),
       bkashNumber: bkashOf(u.bkash_number),
+      businessUnit: nameOf(u.current_business_unit),
     }))
     .filter((p) => p.employeeId && p.name);
 }
@@ -316,14 +333,14 @@ export function bkashOf(v: unknown): string {
   return String(v || "").replace(/\D/g, "").replace(/^880/, "0").match(/^01[3-9]\d{8}$/)?.[0] ?? "";
 }
 
-export async function fetchOwnGroups(accessToken: string): Promise<{ email: string; groups: string[]; homeAddress: string; bkashNumber: string } | null> {
+export async function fetchOwnGroups(accessToken: string): Promise<{ email: string; groups: string[]; homeAddress: string; bkashNumber: string; businessUnit: string } | null> {
   try {
     const res = await ask("/v1/admin/me", accessToken);
     if (!res.ok) {
       console.warn(`[tenms] groups request failed (${res.status}).`);
       return null;
     }
-    const body = (await res.json()) as { data?: { user?: { groups?: unknown; username?: unknown; email?: unknown; present_address?: unknown; bkash_number?: unknown } } };
+    const body = (await res.json()) as { data?: { user?: { groups?: unknown; username?: unknown; email?: unknown; present_address?: unknown; bkash_number?: unknown; current_business_unit?: unknown } } };
     const user = body?.data?.user;
     const groups = user?.groups;
     // Who the token belongs to, so the caller can check it is the person signed in.
@@ -332,6 +349,7 @@ export async function fetchOwnGroups(accessToken: string): Promise<{ email: stri
       email,
       homeAddress: addressOf(user?.present_address),
       bkashNumber: bkashOf(user?.bkash_number),
+      businessUnit: nameOf(user?.current_business_unit),
       groups: Array.isArray(groups) ? groups.filter((g): g is string => typeof g === "string").map((g) => g.trim().toLowerCase()) : [],
     };
   } catch (err) {

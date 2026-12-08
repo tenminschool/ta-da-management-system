@@ -29,6 +29,7 @@ const COLUMNS: [string, (r: RequestRecord) => unknown][] = [
   ["Email", (r) => r.email],
   ["Band", (r) => r.band],
   ["Department", (r) => r.department],
+  ["Business unit", (r) => r.businessUnit || ""],
   ["Designation", (r) => r.designation],
 
   ["Travel", (r) => (r.scope === "inside" ? "Inside city" : "Outside city")],

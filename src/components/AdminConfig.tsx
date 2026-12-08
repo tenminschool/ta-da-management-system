@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Check, ChevronDown, ChevronUp, FileText, GripVertical, Loader2, Pencil, Plus, Save, Trash2, Upload, X } from "lucide-react";
 import { api, getToken, type EmployeeLite } from "../api.js";
-import type { InsideCityBlockEntry, UnlockRequest } from "../../shared/types.js";
+import { BUSINESS_UNITS, type InsideCityBlockEntry, type UnlockRequest } from "../../shared/types.js";
 import { sendMails } from "../lib/mail.js";
 import { Card, Notice, Spinner } from "./ui.js";
 
@@ -374,12 +374,17 @@ function DeskMailRecipients({
 }: { rows: Record<string, string>[]; cols: string[]; onSaved: (rows: Record<string, string>[]) => void }) {
   const KEYS = [
     { key: "HR_MAIL_TO", label: "HR desk", hint: "Gets the mail after the supervisor approves, and when someone asks to unlock an older date." },
-    { key: "FINANCE_MAIL_TO", label: "Finance desk", hint: "Gets the mail after HR approves, when a claim is ready for payment." },
+    { key: "FINANCE_MAIL_TO", label: "Finance — all business units", hint: "Gets the Finance mail for every claim, whichever business unit the claimant is in." },
+    ...BUSINESS_UNITS.map((u) => ({
+      key: u.mailKey,
+      label: `Finance — ${u.label}`,
+      hint: `Also gets the Finance mail when the claimant's business unit is ${u.label}.`,
+    })),
   ];
   const current = (k: string) => rows.find((r) => r.key === k)?.value ?? "";
-  const [values, setValues] = useState<Record<string, string>>({
-    HR_MAIL_TO: current("HR_MAIL_TO"), FINANCE_MAIL_TO: current("FINANCE_MAIL_TO"),
-  });
+  const [values, setValues] = useState<Record<string, string>>(
+    () => Object.fromEntries(KEYS.map(({ key }) => [key, current(key)])),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
@@ -413,7 +418,7 @@ function DeskMailRecipients({
   return (
     <Card
       title="Who gets the HR and Finance emails"
-      subtitle="Type the email addresses that should be mailed at each desk, separated by commas. Leave one blank to mail everyone in that 10MS group instead. This is only about email — roles and permissions still come from 10MS."
+      subtitle="Type the email addresses that should be mailed at each desk, separated by commas. When a claim reaches Finance, the mail goes to the all-units list plus the list for the claimant's business unit; if all the Finance lists are blank, everyone in the 10MS finance group is mailed instead. This is only about email — roles and permissions still come from 10MS."
     >
       {error && <div className="mb-3"><Notice tone="error" items={[error]} /></div>}
       {saved && <div className="mb-3"><Notice tone="info" items={["Saved — new mails use these addresses."]} /></div>}
