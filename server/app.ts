@@ -412,9 +412,11 @@ async function claimantInDirectory(r: RequestRecord, people: DirectoryPerson[], 
  * back once, only into a blank cell, so every later list, filter and Finance mail already has it.
  * Someone's own claims take it from their own sign-in, which already read their record.
  */
-async function fillBusinessUnits(records: RequestRecord[], token: string, session?: Session): Promise<void> {
+async function fillBusinessUnits(records: RequestRecord[], token: string, session?: Session, limit = 20): Promise<Map<string, string>> {
+  /** Why a person's claims are still blank, by employee ID. */
+  const why = new Map<string, string>();
   const blank = records.filter((r) => !r.businessUnit);
-  if (!blank.length) return;
+  if (!blank.length) return why;
   const found: { r: RequestRecord; unit: string }[] = [];
   const own = session?.businessUnit || "";
   const rest: RequestRecord[] = [];
@@ -428,7 +430,7 @@ async function fillBusinessUnits(records: RequestRecord[], token: string, sessio
       // One lookup per person, not per claim.
       const byPerson = new Map<string, RequestRecord[]>();
       for (const r of rest) byPerson.set(r.employeeId || r.email, [...(byPerson.get(r.employeeId || r.email) || []), r]);
-      const persons = [...byPerson.values()].slice(0, 60);
+      const persons = [...byPerson.values()].slice(0, limit);
       for (let i = 0; i < persons.length; i += 6) {
         await Promise.all(persons.slice(i, i + 6).map(async (claims) => {
           const p = await claimantInDirectory(claims[0], people, token);
@@ -443,7 +445,11 @@ async function fillBusinessUnits(records: RequestRecord[], token: string, sessio
             if (unit) p.businessUnit = unit;
           }
           if (unit) for (const r of claims) found.push({ r, unit });
-          else console.warn(`[workplace group] ${claims[0].employeeId || claims[0].email}: ${p ? (p.userId ? "profile has no current_workplace_group" : "no 10MS user id to read the profile") : "not found in the 10MS directory"}.`);
+          else {
+            const reason = p ? (p.userId ? "their 10MS profile has no current_workplace_group" : "no 10MS user id to read their profile") : "not found in the 10MS directory";
+            why.set(claims[0].employeeId || claims[0].email, reason);
+            console.warn(`[workplace group] ${claims[0].employeeId || claims[0].email}: ${reason}.`);
+          }
         }));
       }
     }
@@ -455,6 +461,7 @@ async function fillBusinessUnits(records: RequestRecord[], token: string, sessio
   } catch (err) {
     console.warn("[workplace group] could not fill older claims:", (err as Error).message);
   }
+  return why;
 }
 
 /**
@@ -468,8 +475,23 @@ app.get("/api/admin/workplace-group-check", requireAuth, handler(async (req, res
   }
   const token = String(req.headers["x-tenms-token"] || "");
   const employeeId = String(req.query.employeeId || "").trim();
-  if (!token || !employeeId) {
-    res.status(400).json({ error: "Needs ?employeeId= and your 10MS session." });
+  if (!token) {
+    res.status(400).json({ error: "Needs your 10MS session. Please sign in again." });
+    return;
+  }
+  if (!employeeId) {
+    // No employee given: fill every claim still blank, then list whatever is left and why.
+    const all = (await readTab("Requests")).map(toRequest);
+    const why = await fillBusinessUnits(all, token, req.session, 500);
+    const left = all.filter((r) => !r.businessUnit);
+    res.json({
+      claims: all.length,
+      stillNotRecorded: left.length,
+      claimsLeft: left.map((r) => ({
+        requestId: r.requestId, employeeId: r.employeeId, name: r.employeeName, status: r.status,
+        reason: why.get(r.employeeId || r.email) || "not looked up yet — run the check again",
+      })),
+    });
     return;
   }
   const out: Record<string, unknown> = { employeeId };

@@ -458,7 +458,6 @@ function WorkplaceGroupCheck() {
   const [result, setResult] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState("");
   async function run() {
-    if (!id.trim()) return;
     setBusy(true);
     setError("");
     setResult(null);
@@ -473,12 +472,12 @@ function WorkplaceGroupCheck() {
   return (
     <Card
       title="Check workplace group"
-      subtitle="For a claim that still says “Not recorded”: type the claimant's employee ID to see what 10MS returns for their current_workplace_group at each step."
+      subtitle="Leave the box empty to fill every claim that still says “Not recorded” and list any left with the reason. Or type an employee ID to see what 10MS returns for their current_workplace_group at each step."
     >
       <div className="flex flex-col gap-2 sm:flex-row">
         <input className="field sm:w-60" placeholder="Employee ID, e.g. E212" value={id} onChange={(e) => setId(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void run(); }} />
-        <button className="btn-primary" onClick={() => void run()} disabled={busy || !id.trim()}>
-          {busy ? <Loader2 size={14} className="animate-spin" /> : null} Check
+        <button className="btn-primary" onClick={() => void run()} disabled={busy}>
+          {busy ? <Loader2 size={14} className="animate-spin" /> : null} {id.trim() ? "Check" : "Fill & list all not recorded"}
         </button>
       </div>
       {error && <div className="mt-3"><Notice tone="error" items={[error]} /></div>}
