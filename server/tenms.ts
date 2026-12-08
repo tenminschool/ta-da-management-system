@@ -441,6 +441,8 @@ export interface DirectoryPerson {
   department: string;
   /** `travel_requirement` on the 10MS record, as written; blank when the record has none. */
   travelRequirement: string;
+  /** `current_business_unit` on the 10MS record, e.g. "10MS Limited"; blank when the record has none. */
+  businessUnit: string;
 }
 
 /**
@@ -483,6 +485,7 @@ export async function listDirectoryPeople(accessToken: string): Promise<Director
         name: str(o.name),
         department: str(o.current_department) || str(o.department),
         travelRequirement: str(o.travel_requirement),
+        businessUnit: nameOf(o.current_business_unit),
       });
     }
     if (list.length < PAGE || fresh === 0) break;

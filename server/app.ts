@@ -363,6 +363,40 @@ app.post("/api/employees/bkash-status", requireAuth, handler(async (req, res) =>
  * page at a time. Only the roles that can open that dashboard may ask.
  */
 let travelCache: { at: number; people: DirectoryPerson[] } | null = null;
+
+/** The whole 10MS directory, read with the signed-in person's token and kept for 10 minutes. */
+async function directoryPeople(token: string): Promise<DirectoryPerson[]> {
+  if (!travelCache || Date.now() - travelCache.at > 10 * 60_000) {
+    travelCache = { at: Date.now(), people: await listDirectoryPeople(token) };
+  }
+  return travelCache.people;
+}
+
+/**
+ * Claims saved before the business unit was recorded get it from the claimant's 10MS record, the
+ * first time anyone with a 10MS session opens them. It is written back once (only into a blank
+ * cell), so every later list, filter and Finance mail already has it.
+ */
+async function fillBusinessUnits(records: RequestRecord[], token: string): Promise<void> {
+  const blank = records.filter((r) => !r.businessUnit);
+  if (!blank.length || !token) return;
+  try {
+    const people = await directoryPeople(token);
+    const byId = new Map(people.filter((p) => p.employeeId && p.businessUnit).map((p) => [p.employeeId, p.businessUnit]));
+    const byEmail = new Map(people.filter((p) => p.email && p.businessUnit).map((p) => [p.email, p.businessUnit]));
+    const found = blank
+      .map((r) => ({ r, unit: byId.get(r.employeeId) || byEmail.get((r.email || "").toLowerCase()) || "" }))
+      .filter((x) => x.unit);
+    for (const { r, unit } of found) r.businessUnit = unit;
+    await Promise.all(found.map(({ r, unit }) => dbPool().query(
+      `UPDATE "${tableName("Requests")}" SET business_unit = $1 WHERE request_id = $2 AND business_unit = ''`,
+      [unit, r.requestId],
+    )));
+  } catch (err) {
+    console.warn("[business unit] could not fill older claims from the directory:", (err as Error).message);
+  }
+}
+
 app.get("/api/reports/travel-requirements", requireAuth, handler(async (req, res) => {
   if (!hasRole(req.session, "admin", "hr", "finance")) {
     res.status(403).json({ error: "Only Administration, HR and Finance can use this filter." });
@@ -374,10 +408,7 @@ app.get("/api/reports/travel-requirements", requireAuth, handler(async (req, res
     return;
   }
   try {
-    if (!travelCache || Date.now() - travelCache.at > 10 * 60_000) {
-      travelCache = { at: Date.now(), people: await listDirectoryPeople(token) };
-    }
-    res.json({ people: travelCache.people });
+    res.json({ people: await directoryPeople(token) });
   } catch (err) {
     const e = err as TenMSVerifyError;
     res.status(e.status || 502).json({ error: e.message });
@@ -459,6 +490,7 @@ app.get("/api/requests", requireAuth, handler(async (req, res) => {
   const me = req.session.employeeId;
   const myEmail = req.session.email.toLowerCase();
   const visible = all.filter((r) => canView(req.session, r));
+  await fillBusinessUnits(visible, String(req.headers["x-tenms-token"] || ""));
   const scope = String(req.query.scope || "all");
 
   // A team-child record's employeeId is the teammate it's paying, but it is
@@ -583,6 +615,7 @@ app.get("/api/requests/:id", requireAuth, handler(async (req, res) => {
     res.status(403).json({ error: "You do not have access to this request." });
     return;
   }
+  await fillBusinessUnits([record], String(req.headers["x-tenms-token"] || ""));
   const approvalRow = tabs.Approvals.find((a) => a.request_id === record.requestId);
 
   // A team claim's linked children carry the rest of the trip's cost — the
