@@ -20,7 +20,7 @@ import {
   withLock, type Row,
 } from "./db.js";
 import { hasRole, signToken, verifyToken, type Session } from "./auth.js";
-import { addressOf, bandForPosition, bkashOf, fetchOwnGroups, listDirectoryPeople, nameOf, type DirectoryPerson, fetchPermissions, GROUP_FOR_ROLE, PERMISSION_FOR_ROLE, profileBkash, resolveSupervisor, searchAdmins, TenMSVerifyError, verifyAccessToken } from "./tenms.js";
+import { addressOf, bandForPosition, bkashOf, fetchOwnGroups, listDirectoryPeople, nameOf, profileWorkplaceGroup, type DirectoryPerson, fetchPermissions, GROUP_FOR_ROLE, PERMISSION_FOR_ROLE, profileBkash, resolveSupervisor, searchAdmins, TenMSVerifyError, verifyAccessToken } from "./tenms.js";
 import { documentFileName, MAX_UPLOAD_BYTES, planUpload, UploadError } from "./uploads.js";
 import { planClaimMail, planUnlockMail, planVehicleMail } from "./mail.js";
 import {
@@ -377,16 +377,34 @@ async function directoryPeople(token: string): Promise<DirectoryPerson[]> {
  * first time anyone with a 10MS session opens them. It is written back once (only into a blank
  * cell), so every later list, filter and Finance mail already has it.
  */
+const workplaceGroupLooked = new Map<string, string>();
 async function fillBusinessUnits(records: RequestRecord[], token: string): Promise<void> {
   const blank = records.filter((r) => !r.businessUnit);
   if (!blank.length || !token) return;
   try {
     const people = await directoryPeople(token);
-    const byId = new Map(people.filter((p) => p.employeeId && p.businessUnit).map((p) => [p.employeeId, p.businessUnit]));
-    const byEmail = new Map(people.filter((p) => p.email && p.businessUnit).map((p) => [p.email, p.businessUnit]));
+    const personOf = (r: RequestRecord) =>
+      people.find((p) => p.employeeId && p.employeeId === r.employeeId)
+      ?? people.find((p) => p.email && p.email === (r.email || "").toLowerCase());
+    // The listing does not always carry current_workplace_group; for those people the full
+    // profile is read once (a few at a time) and remembered.
+    const toLookUp = [...new Set(blank.map(personOf).filter((p): p is DirectoryPerson => !!p && !p.businessUnit && !!p.userId && !workplaceGroupLooked.has(p.userId)))].slice(0, 60);
+    for (let i = 0; i < toLookUp.length; i += 8) {
+      await Promise.all(toLookUp.slice(i, i + 8).map(async (p) => {
+        const unit = await profileWorkplaceGroup(token, p.userId);
+        workplaceGroupLooked.set(p.userId, unit);
+        if (unit) p.businessUnit = unit;
+      }));
+    }
     const found = blank
-      .map((r) => ({ r, unit: byId.get(r.employeeId) || byEmail.get((r.email || "").toLowerCase()) || "" }))
+      .map((r) => {
+        const p = personOf(r);
+        return { r, unit: p?.businessUnit || (p?.userId ? workplaceGroupLooked.get(p.userId) : "") || "" };
+      })
       .filter((x) => x.unit);
+    if (blank.length > found.length) {
+      console.warn(`[business unit] ${blank.length - found.length} claim(s) still have no current_workplace_group on the claimant's 10MS record.`);
+    }
     for (const { r, unit } of found) r.businessUnit = unit;
     await Promise.all(found.map(({ r, unit }) => dbPool().query(
       `UPDATE "${tableName("Requests")}" SET workplace_group = $1 WHERE request_id = $2 AND workplace_group = ''`,

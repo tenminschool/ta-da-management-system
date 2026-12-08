@@ -443,6 +443,25 @@ export interface DirectoryPerson {
   travelRequirement: string;
   /** `current_workplace_group` on the 10MS record, e.g. "10MS Limited"; blank when the record has none. */
   businessUnit: string;
+  /** The 10MS user id, for reading the full profile when the listing leaves a field out. */
+  userId: string;
+}
+
+/**
+ * `current_workplace_group` from someone's full 10MS profile (`/v1/admin/profile/{userId}`): the
+ * directory listing does not always include it. Blank when the profile has none or cannot be read.
+ */
+export async function profileWorkplaceGroup(accessToken: string, userId: string): Promise<string> {
+  if (!userId) return "";
+  try {
+    const res = await ask(`/v1/admin/profile/${encodeURIComponent(userId)}`, accessToken);
+    if (!res.ok) return "";
+    const body = (await res.json()) as { data?: { user?: Record<string, unknown> } & Record<string, unknown> };
+    const user = (body?.data?.user ?? body?.data) as Record<string, unknown> | undefined;
+    return nameOf(user?.current_workplace_group);
+  } catch {
+    return "";
+  }
 }
 
 /**
@@ -486,6 +505,7 @@ export async function listDirectoryPeople(accessToken: string): Promise<Director
         department: str(o.current_department) || str(o.department),
         travelRequirement: str(o.travel_requirement),
         businessUnit: nameOf(o.current_workplace_group),
+        userId: str(o.id),
       });
     }
     if (list.length < PAGE || fresh === 0) break;
