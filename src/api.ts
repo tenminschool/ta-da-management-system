@@ -353,11 +353,6 @@ export const api = {
   removeInsideCityBlock: (email: string) =>
     call<{ ok: boolean }>(`/admin/inside-city-block/${encodeURIComponent(email)}`, { method: "DELETE" }),
   /** Every person's travel requirement from the 10MS directory (Approvals Dashboard filter). */
-  workplaceGroupCheck: async (employeeId: string) =>
-    call<Record<string, unknown>>(
-      `/admin/workplace-group-check?employeeId=${encodeURIComponent(employeeId)}`,
-      { headers: { "X-TenMS-Token": (await auth.getAccessToken().catch(() => "")) || "" } },
-    ),
   travelRequirements: async () =>
     call<{ people: { employeeId: string; email: string; name: string; department: string; travelRequirement: string }[] }>(
       "/reports/travel-requirements",

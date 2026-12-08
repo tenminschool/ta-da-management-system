@@ -20,7 +20,7 @@ import {
   withLock, type Row,
 } from "./db.js";
 import { hasRole, signToken, verifyToken, type Session } from "./auth.js";
-import { addressOf, bandForPosition, bkashOf, fetchOwnGroups, listDirectoryPeople, nameOf, profileWorkplaceGroup, readProfile, workplaceGroupIn, type DirectoryPerson, fetchPermissions, GROUP_FOR_ROLE, PERMISSION_FOR_ROLE, profileBkash, resolveSupervisor, searchAdmins, TenMSVerifyError, verifyAccessToken } from "./tenms.js";
+import { addressOf, bandForPosition, bkashOf, fetchOwnGroups, listDirectoryPeople, nameOf, profileWorkplaceGroup, workplaceGroupIn, type DirectoryPerson, fetchPermissions, GROUP_FOR_ROLE, PERMISSION_FOR_ROLE, profileBkash, resolveSupervisor, searchAdmins, TenMSVerifyError, verifyAccessToken } from "./tenms.js";
 import { documentFileName, MAX_UPLOAD_BYTES, planUpload, UploadError } from "./uploads.js";
 import { planClaimMail, planUnlockMail, planVehicleMail } from "./mail.js";
 import {
@@ -463,62 +463,6 @@ async function fillBusinessUnits(records: RequestRecord[], token: string, sessio
   }
   return why;
 }
-
-/**
- * For checking where a claimant's workplace group comes from: each step of the lookup for one
- * employee, as 10MS answers it to the signed-in admin. Admin, HR and Finance only.
- */
-app.get("/api/admin/workplace-group-check", requireAuth, handler(async (req, res) => {
-  if (!hasRole(req.session, "admin", "hr", "finance")) {
-    res.status(403).json({ error: "Only Administration, HR and Finance can run this check." });
-    return;
-  }
-  const token = String(req.headers["x-tenms-token"] || "");
-  const employeeId = String(req.query.employeeId || "").trim();
-  if (!token) {
-    res.status(400).json({ error: "Needs your 10MS session. Please sign in again." });
-    return;
-  }
-  if (!employeeId) {
-    // No employee given: fill every claim still blank, then list whatever is left and why.
-    const all = (await readTab("Requests")).map(toRequest);
-    const why = await fillBusinessUnits(all, token, req.session, 500);
-    const left = all.filter((r) => !r.businessUnit);
-    res.json({
-      claims: all.length,
-      stillNotRecorded: left.length,
-      claimsLeft: left.map((r) => ({
-        requestId: r.requestId, employeeId: r.employeeId, name: r.employeeName, status: r.status,
-        reason: why.get(r.employeeId || r.email) || "not looked up yet — run the check again",
-      })),
-    });
-    return;
-  }
-  const out: Record<string, unknown> = { employeeId };
-  try {
-    const people = await directoryPeople(token);
-    out.directorySize = people.length;
-    const listed = people.find((p) => p.employeeId === employeeId);
-    out.inDirectoryListing = !!listed;
-    out.listingWorkplaceGroup = listed?.businessUnit || "";
-    const searched = (await searchAdmins(token, employeeId, 25)).find((p) => p.employeeId === employeeId);
-    out.foundBySearch = !!searched;
-    out.searchWorkplaceGroup = searched?.businessUnit || "";
-    const userId = listed?.userId || searched?.userId || "";
-    out.userId = userId;
-    const profile = await readProfile(token, userId);
-    out.profileStatus = profile.status;
-    out.profileWorkplaceGroup = workplaceGroupIn(profile.user);
-    out.profileFieldsAboutWorkplace = Object.fromEntries(
-      Object.entries(profile.user || {}).filter(([k]) => /workplace|business_unit/i.test(k)),
-    );
-    const claims = (await readTab("Requests")).map(toRequest).filter((r) => r.employeeId === employeeId);
-    out.claims = claims.map((r) => ({ requestId: r.requestId, workplaceGroup: r.businessUnit }));
-  } catch (err) {
-    out.error = (err as Error).message;
-  }
-  res.json(out);
-}));
 
 app.get("/api/reports/travel-requirements", requireAuth, handler(async (req, res) => {
   if (!hasRole(req.session, "admin", "hr", "finance")) {

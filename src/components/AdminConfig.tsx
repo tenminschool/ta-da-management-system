@@ -447,47 +447,6 @@ function DeskMailRecipients({
   );
 }
 
-/**
- * Shows, for one employee ID, each step of finding their workplace group in 10MS (directory
- * listing, directory search, full profile) and what their claims hold — for a claim that still
- * says "Not recorded".
- */
-function WorkplaceGroupCheck() {
-  const [id, setId] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<Record<string, unknown> | null>(null);
-  const [error, setError] = useState("");
-  async function run() {
-    setBusy(true);
-    setError("");
-    setResult(null);
-    try {
-      setResult(await api.workplaceGroupCheck(id.trim()));
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <Card
-      title="Check workplace group"
-      subtitle="Leave the box empty to fill every claim that still says “Not recorded” and list any left with the reason. Or type an employee ID to see what 10MS returns for their current_workplace_group at each step."
-    >
-      <div className="flex flex-col gap-2 sm:flex-row">
-        <input className="field sm:w-60" placeholder="Employee ID, e.g. E212" value={id} onChange={(e) => setId(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void run(); }} />
-        <button className="btn-primary" onClick={() => void run()} disabled={busy}>
-          {busy ? <Loader2 size={14} className="animate-spin" /> : null} {id.trim() ? "Check" : "Fill & list all not recorded"}
-        </button>
-      </div>
-      {error && <div className="mt-3"><Notice tone="error" items={[error]} /></div>}
-      {result && (
-        <pre className="mt-3 max-h-96 overflow-auto rounded-xl bg-slate-50 p-3 text-xs text-slate-700">{JSON.stringify(result, null, 2)}</pre>
-      )}
-    </Card>
-  );
-}
-
 const SETTLE_KEY = "SETTLE_BEFORE_NEW_CLAIM";
 
 /**
@@ -741,14 +700,11 @@ export default function AdminConfig({ canEditPolicy = true }: { canEditPolicy?: 
         <PolicyBookUpload />
       )}
       {canEditPolicy && headers.Config && (
-        <>
-          <DeskMailRecipients
-            rows={data.Config || []}
-            cols={headers.Config}
-            onSaved={(next) => setData((d) => ({ ...d, Config: next }))}
-          />
-          <WorkplaceGroupCheck />
-        </>
+        <DeskMailRecipients
+          rows={data.Config || []}
+          cols={headers.Config}
+          onSaved={(next) => setData((d) => ({ ...d, Config: next }))}
+        />
       )}
       {canEditPolicy && headers.Lists && (
         <BranchManager
