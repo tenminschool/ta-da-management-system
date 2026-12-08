@@ -21,8 +21,8 @@
   // body-parser's iconv-lite does not start on Workers, and the app does not use body-parser.
   "alias": { "iconv-lite": "./worker/stubs/iconv-lite.js" },
 
-  // The payment-file template (server/assets/payment-template.xlsx) is imported as bytes.
-  "rules": [{ "type": "Data", "globs": ["**/*.xlsx"], "fallthrough": true }],
+  // The payment-file template (server/assets/payment-template.xls) is imported as bytes.
+  "rules": [{ "type": "Data", "globs": ["**/*.xlsx", "**/*.xls"], "fallthrough": true }],
 
   // Plain (non-secret) settings. Secrets go in with `wrangler secret put`, see README.
   "vars": {

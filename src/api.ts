@@ -479,7 +479,7 @@ export const api = {
       const body = await res.json().catch(() => ({}));
       throw new Error(body.error || `Request failed (${res.status})`);
     }
-    const filename = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "bkash-payment.xlsx";
+    const filename = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "bkash-payment.xls";
     const skippedHeader = res.headers.get("X-Skipped-Ids");
     const skipped = skippedHeader ? decodeURIComponent(skippedHeader).split(",") : [];
     const skippedTravellersHeader = res.headers.get("X-Skipped-Travellers");

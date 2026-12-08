@@ -7,7 +7,7 @@
 
 import express, { type NextFunction, type Request, type Response } from "express";
 import ExcelJS from "exceljs";
-import paymentTemplateBytes from "./assets/payment-template.xlsx";
+import { buildPaymentFile } from "./paymentFile";
 
 import {
   apiCalls, appendRow, clearRow, dbPool, getHeaders, initDatabase, readTab, readTabs, replaceTabRows, resetApiCalls, tableName, updateRow,
@@ -686,17 +686,9 @@ app.get("/api/requests/:id", requireAuth, handler(async (req, res) => {
 // ── Payment export (the bKash bulk-disbursement file) ───────────────────────
 
 /**
- * bKash's own bulk-disbursement workbook: Finance fills in Wallet No and
- * Principal Amount on the Client sheet, and every other sheet's formulas
- * (fees, the summary, the final upload format) recalculate from those in
- * Excel.
+ * bKash's own bulk-disbursement workbook, as an .xls: one row per payout on every sheet, with
+ * the fees and totals already worked out (see server/paymentFile.ts).
  */
-// A Worker has no disk to read from, so the template is bundled into the Worker itself
-// (wrangler.jsonc turns *.xlsx files into binary modules).
-async function paymentTemplate(): Promise<Buffer> {
-  return Buffer.from(paymentTemplateBytes);
-}
-
 app.post("/api/requests/payment-export", requireAuth, handler(async (req, res) => {
   if (!hasRole(req.session, "admin", "finance")) {
     res.status(403).json({ error: "Only Finance or Admin can export a payment file." });
@@ -757,25 +749,12 @@ app.post("/api/requests/payment-export", requireAuth, handler(async (req, res) =
     return;
   }
 
-  const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(await paymentTemplate());
-  // Values were written by us, not by Excel, so nothing is marked dirty —
-  // without this the Final/Fee/bKash sheets would open still showing blank.
-  workbook.calcProperties.fullCalcOnLoad = true;
-  const client = workbook.getWorksheet("Client");
-  if (!client) throw new Error("The payment template is missing its Client sheet.");
-  payouts.forEach((p, i) => {
-    const row = 4 + i;
-    client.getCell(`B${row}`).value = p.wallet;
-    client.getCell(`C${row}`).value = p.principal;
-  });
-
-  const buffer = await workbook.xlsx.writeBuffer();
-  res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-  res.setHeader("Content-Disposition", `attachment; filename="bkash-payment-${nowISO().slice(0, 10)}.xlsx"`);
+  const buffer = buildPaymentFile(payouts);
+  res.setHeader("Content-Type", "application/vnd.ms-excel");
+  res.setHeader("Content-Disposition", `attachment; filename="bkash-payment-${nowISO().slice(0, 10)}.xls"`);
   if (skipped.length) res.setHeader("X-Skipped-Ids", encodeURIComponent(skipped.join(",")));
   if (skippedTravellers.length) res.setHeader("X-Skipped-Travellers", encodeURIComponent(skippedTravellers.join(",")));
-  res.send(Buffer.from(buffer));
+  res.send(buffer);
 }));
 
 // ── One claim per person per date ───────────────────────────────────────────
