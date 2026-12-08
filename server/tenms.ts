@@ -121,8 +121,8 @@ export interface TenMSRecord {
   profile_img?: string;
   /** Where the person works now, e.g. an office name. */
   current_workplace?: unknown;
-  /** The company they belong to, e.g. "10MS Limited": a plain string, or an object with a name. */
-  current_business_unit?: unknown;
+  /** The company group they work in, e.g. "10MS Limited" or "10MS Learning Center Limited": a plain string, or an object with a name. */
+  current_workplace_group?: unknown;
   /** Their home address, as the record holds it: a plain string, or an object of address parts. */
   present_address?: unknown;
   groups?: string[];
@@ -158,7 +158,7 @@ export interface TenMSPerson {
   userId: string;
   /** `bkash_number` on their record, as 01XXXXXXXXX; blank when missing. Server-side only. */
   bkashNumber: string;
-  /** `current_business_unit` on their record, e.g. "10MS Limited"; blank when missing. */
+  /** `current_workplace_group` on their record, e.g. "10MS Limited"; blank when missing. */
   businessUnit: string;
 }
 
@@ -211,7 +211,7 @@ export async function searchAdmins(
       supervisorEmployeeId: str(u.supervisor_employee_id),
       userId: str(u.id),
       bkashNumber: bkashOf(u.bkash_number),
-      businessUnit: nameOf(u.current_business_unit),
+      businessUnit: nameOf(u.current_workplace_group),
     }))
     .filter((p) => p.employeeId && p.name);
 }
@@ -340,7 +340,7 @@ export async function fetchOwnGroups(accessToken: string): Promise<{ email: stri
       console.warn(`[tenms] groups request failed (${res.status}).`);
       return null;
     }
-    const body = (await res.json()) as { data?: { user?: { groups?: unknown; username?: unknown; email?: unknown; present_address?: unknown; bkash_number?: unknown; current_business_unit?: unknown } } };
+    const body = (await res.json()) as { data?: { user?: { groups?: unknown; username?: unknown; email?: unknown; present_address?: unknown; bkash_number?: unknown; current_workplace_group?: unknown } } };
     const user = body?.data?.user;
     const groups = user?.groups;
     // Who the token belongs to, so the caller can check it is the person signed in.
@@ -349,7 +349,7 @@ export async function fetchOwnGroups(accessToken: string): Promise<{ email: stri
       email,
       homeAddress: addressOf(user?.present_address),
       bkashNumber: bkashOf(user?.bkash_number),
-      businessUnit: nameOf(user?.current_business_unit),
+      businessUnit: nameOf(user?.current_workplace_group),
       groups: Array.isArray(groups) ? groups.filter((g): g is string => typeof g === "string").map((g) => g.trim().toLowerCase()) : [],
     };
   } catch (err) {
@@ -441,7 +441,7 @@ export interface DirectoryPerson {
   department: string;
   /** `travel_requirement` on the 10MS record, as written; blank when the record has none. */
   travelRequirement: string;
-  /** `current_business_unit` on the 10MS record, e.g. "10MS Limited"; blank when the record has none. */
+  /** `current_workplace_group` on the 10MS record, e.g. "10MS Limited"; blank when the record has none. */
   businessUnit: string;
 }
 
@@ -485,7 +485,7 @@ export async function listDirectoryPeople(accessToken: string): Promise<Director
         name: str(o.name),
         department: str(o.current_department) || str(o.department),
         travelRequirement: str(o.travel_requirement),
-        businessUnit: nameOf(o.current_business_unit),
+        businessUnit: nameOf(o.current_workplace_group),
       });
     }
     if (list.length < PAGE || fresh === 0) break;

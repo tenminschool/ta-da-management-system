@@ -98,7 +98,7 @@ export interface SessionUser {
   lineManagerId: string;
   /** The line manager's email, when resolved from the HR record's supervisor name at sign-in. */
   lineManagerEmail?: string;
-  /** The company this person belongs to (`current_business_unit` on the 10MS record), e.g. "10MS Limited". */
+  /** The company this person belongs to (`current_workplace_group` on the 10MS record), e.g. "10MS Limited". */
   businessUnit?: string;
   roles: Role[];
   paymentMethod: string;
@@ -522,7 +522,7 @@ export interface RequestRecord {
    */
   linkedTo: string;
   /**
-   * The claimant's business unit (`current_business_unit` on their 10MS record) when the claim
+   * The claimant's business unit (`current_workplace_group` on their 10MS record) when the claim
    * was saved, e.g. "10MS Limited" or "10MS Learning Center Limited". Blank on older claims.
    */
   businessUnit: string;

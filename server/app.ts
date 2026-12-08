@@ -160,7 +160,7 @@ app.post("/api/auth/tenms", handler(async (req, res) => {
     department: hr.department || hr.current_department || "",
     designation: hr.current_hr_position || hr.designation || hr.job_role || "",
     workplace: workplaceOf(hr.current_workplace),
-    businessUnit: nameOf(hr.current_business_unit),
+    businessUnit: nameOf(hr.current_workplace_group),
     homeAddress: addressOf(hr.present_address),
     picture: /^https?:\/\//i.test(hr.profile_img || profile.picture || "") ? (hr.profile_img || profile.picture || "") : "",
     lineManagerId,
@@ -389,7 +389,7 @@ async function fillBusinessUnits(records: RequestRecord[], token: string): Promi
       .filter((x) => x.unit);
     for (const { r, unit } of found) r.businessUnit = unit;
     await Promise.all(found.map(({ r, unit }) => dbPool().query(
-      `UPDATE "${tableName("Requests")}" SET business_unit = $1 WHERE request_id = $2 AND business_unit = ''`,
+      `UPDATE "${tableName("Requests")}" SET workplace_group = $1 WHERE request_id = $2 AND workplace_group = ''`,
       [unit, r.requestId],
     )));
   } catch (err) {
