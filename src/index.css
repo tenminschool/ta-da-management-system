@@ -228,6 +228,13 @@ input[type="time"] {
 }
 
 /* Policy Book, one page at a time: the new page slides in like a turned sheet. */
+/* The light on a page as it turns over: darkening while it stands upright, clearing as it lands. */
+@keyframes leafShade {
+  0% { opacity: 0; }
+  50% { opacity: .32; }
+  100% { opacity: 0; }
+}
+
 @keyframes pageIn {
   from { opacity: 0; transform: translateX(14px) scale(.985); }
   to { opacity: 1; transform: none; }

@@ -137,10 +137,30 @@ export default function PolicyBook() {
   const ZOOMS = [1, 1.25, 1.5, 2, 2.5];
   const [zoomAt, setZoomAt] = useState(0);
   const zoom = ZOOMS[zoomAt];
-  const go = (d: number) =>
-    single
-      ? setIndex((i) => Math.max(0, Math.min(sheets.length - 1, i + d)))
-      : setFlipped((f) => Math.max(0, Math.min(leaves, f + d)));
+  // A leaf being turned: held by the reader (`drag`, following the pointer) or finishing its turn on
+  // its own (`moving`). Either way it stays on top of every other page until it lands.
+  const TURN_MS = 1000;
+  const [drag, setDrag] = useState<{ leaf: number; angle: number } | null>(null);
+  const held = useRef<{ leaf: number; startX: number; startAngle: number; angle: number; moved: boolean } | null>(null);
+  const [moving, setMoving] = useState<number | null>(null);
+  const movingTimer = useRef<number | undefined>(undefined);
+  const turning = (leaf: number) => {
+    setMoving(leaf);
+    window.clearTimeout(movingTimer.current);
+    movingTimer.current = window.setTimeout(() => setMoving(null), TURN_MS);
+  };
+  useEffect(() => () => window.clearTimeout(movingTimer.current), []);
+
+  const go = (d: number) => {
+    if (single) {
+      setIndex((i) => Math.max(0, Math.min(sheets.length - 1, i + d)));
+      return;
+    }
+    const next = Math.max(0, Math.min(leaves, flipped + d));
+    if (next === flipped) return;
+    turning(d > 0 ? flipped : flipped - 1);
+    setFlipped(next);
+  };
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -149,7 +169,7 @@ export default function PolicyBook() {
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [leaves, single, sheets.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [leaves, single, sheets.length, flipped]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Sizes. In full screen the book fits the screen's height; otherwise it fills the width.
   // In full screen the book fills the space left after the controls — as big as it can be while the
@@ -243,20 +263,57 @@ export default function PolicyBook() {
                   {flipped < leaves && <PageStack side="right" w={pageW} h={pageH} depth={Math.min(6, leaves - flipped)} />}
                   {Array.from({ length: leaves }, (_, i) => {
                     const turned = i < flipped;
+                    const base = turned ? -180 : 0;
+                    const dragging = drag?.leaf === i;
+                    const angle = dragging ? drag.angle : base;
+                    const active = dragging || moving === i;
+                    // How far up the page stands: darkest when it is upright, light again as it lands.
+                    const shade: Shade = dragging ? Math.sin((Math.abs(angle) / 180) * Math.PI) * 0.32 : moving === i ? "turning" : 0;
+                    const release = (cancel: boolean) => {
+                      const h = held.current;
+                      held.current = null;
+                      if (!h) return;
+                      if (!h.moved) {
+                        if (!cancel) go(turned ? -1 : 1);
+                        return;
+                      }
+                      // Past about a third of the way it carries on over; otherwise it falls back.
+                      const over = h.startAngle === 0 ? h.angle < -60 : h.angle < -120;
+                      setDrag(null);
+                      turning(i);
+                      setFlipped(over && !cancel ? i + 1 : i);
+                    };
                     return (
                       <div
                         key={i}
-                        className="absolute top-0 cursor-pointer"
+                        className="absolute top-0 cursor-grab active:cursor-grabbing"
                         style={{
                           left: "50%", width: pageW, height: pageH, transformOrigin: "left center",
-                          transformStyle: "preserve-3d", transition: "transform 0.9s cubic-bezier(.45,.05,.25,1)",
-                          transform: turned ? "rotateY(-180deg)" : "rotateY(0deg)",
-                          zIndex: 10 + (turned ? i : leaves - i),
+                          transformStyle: "preserve-3d", willChange: "transform", touchAction: zoom > 1 ? "auto" : "pan-y",
+                          transition: dragging ? "none" : `transform ${TURN_MS}ms cubic-bezier(.3,.1,.2,1)`,
+                          transform: `rotateY(${angle}deg)`,
+                          zIndex: active ? 1000 : 10 + (turned ? i : leaves - i),
                         }}
-                        onClick={() => go(turned ? -1 : 1)}
+                        onPointerDown={(e) => {
+                          if (zoom > 1 || e.button > 0) return;
+                          e.currentTarget.setPointerCapture(e.pointerId);
+                          held.current = { leaf: i, startX: e.clientX, startAngle: base, angle: base, moved: false };
+                        }}
+                        onPointerMove={(e) => {
+                          const h = held.current;
+                          if (!h || h.leaf !== i) return;
+                          const dx = e.clientX - h.startX;
+                          if (!h.moved && Math.abs(dx) < 6) return;
+                          h.moved = true;
+                          // Dragging across the whole open book turns the page all the way.
+                          h.angle = Math.max(-180, Math.min(0, h.startAngle + (dx / (2 * pageW)) * 180));
+                          setDrag({ leaf: i, angle: h.angle });
+                        }}
+                        onPointerUp={() => release(false)}
+                        onPointerCancel={() => release(true)}
                       >
-                        <Face src={faces[i * 2]} w={pageW} h={pageH} />
-                        <Face src={faces[i * 2 + 1]} w={pageW} h={pageH} back />
+                        <Face src={faces[i * 2]} w={pageW} h={pageH} shade={shade} lifted={active} />
+                        <Face src={faces[i * 2 + 1]} w={pageW} h={pageH} back shade={shade} lifted={active} />
                       </div>
                     );
                   })}
@@ -300,17 +357,38 @@ export default function PolicyBook() {
   );
 }
 
-function Face({ src, w, h, back = false, flat = false }: { src?: string; w: number; h: number; back?: boolean; flat?: boolean }) {
-  if (src === "cover") return <Cover w={w} h={h} flat={flat} />;
-  if (src === "back") return <BackCover w={w} h={h} turned={back} flat={flat} />;
+/** Shade on a turning page: a set amount while it is dragged, or the whole turn's light change. */
+type Shade = number | "turning";
+
+/** The light falling on a page as it turns: a darkening across it, strongest near the spine. */
+function TurnShade({ shade, back }: { shade: Shade; back: boolean }) {
+  if (!shade) return null;
+  return (
+    <div
+      className={`pointer-events-none absolute inset-0 z-20 ${shade === "turning" ? "animate-[leafShade_1s_ease-in-out]" : ""}`}
+      style={{
+        background: `linear-gradient(${back ? 270 : 90}deg, rgba(0,0,0,.55) 0%, rgba(0,0,0,.25) 45%, rgba(0,0,0,.12) 100%)`,
+        opacity: shade === "turning" ? 0 : shade,
+      }}
+    />
+  );
+}
+
+function Face({ src, w, h, back = false, flat = false, shade = 0, lifted = false }: { src?: string; w: number; h: number; back?: boolean; flat?: boolean; shade?: Shade; lifted?: boolean }) {
+  if (src === "cover") return <><Cover w={w} h={h} flat={flat} /><TurnShadeLayer shade={shade} back={back} w={w} h={h} /></>;
+  if (src === "back") return <><BackCover w={w} h={h} turned={back} flat={flat} /><TurnShadeLayer shade={shade} back={back} w={w} h={h} /></>;
   return (
     <div
       className="absolute inset-0 overflow-hidden bg-white"
       style={{
         width: w, height: h, backfaceVisibility: "hidden",
         transform: back ? "rotateY(180deg)" : undefined,
+        // A lifted page throws a soft shadow onto the one beneath it.
+        boxShadow: lifted ? "0 10px 30px -6px rgba(0,0,0,.35)" : undefined,
+        transition: "box-shadow .3s",
       }}
     >
+      <TurnShade shade={shade} back={back} />
       {/* The page curving into the spine: darker at the fold, fading out across the page. */}
       {!flat && (
         <div
@@ -332,6 +410,16 @@ function Face({ src, w, h, back = false, flat = false }: { src?: string; w: numb
       ) : (
         src && <img src={src} alt="" draggable={false} className="pointer-events-none h-full w-full object-fill" />
       )}
+    </div>
+  );
+}
+
+/** Shade over a cover while it turns: its own face-sized layer, as the cover draws itself. */
+function TurnShadeLayer({ shade, back, w, h }: { shade: Shade; back: boolean; w: number; h: number }) {
+  if (!shade) return null;
+  return (
+    <div className="pointer-events-none absolute inset-0 overflow-hidden" style={{ width: w, height: h, backfaceVisibility: "hidden", transform: back ? "rotateY(180deg)" : undefined }}>
+      <TurnShade shade={shade} back={back} />
     </div>
   );
 }
