@@ -27,7 +27,7 @@ export default function NewRequest({
 }: {
   user: SessionUser;
   policy: Policy;
-  editing?: { draft: RequestDraft; requestId: string } | null;
+  editing?: { draft: RequestDraft; requestId: string; correctShare?: { requestId: string; name: string } } | null;
   onDone: (requestId: string) => void;
   onCancel: () => void;
 }) {
@@ -161,9 +161,11 @@ export default function NewRequest({
     setBusy(true);
     setError("");
     try {
-      const res = editing
-        ? await api.update(editing.requestId, draft, submit)
-        : await api.create(draft, submit);
+      const res = editing?.correctShare
+        ? await api.correctShare(editing.correctShare.requestId, draft)
+        : editing
+          ? await api.update(editing.requestId, draft, submit)
+          : await api.create(draft, submit);
       await sendMails(res.mail);
       onDone(res.request.requestId);
     } catch (err) {
@@ -182,10 +184,14 @@ export default function NewRequest({
         </button>
         <div>
           <h1 className="text-base font-bold text-slate-900 sm:text-lg">
-            {editing ? `Edit ${shownRequestId(editing.requestId)}` : "New travel claim"}
+            {editing?.correctShare
+              ? `Correct ${editing.correctShare.name}'s share (${editing.correctShare.requestId})`
+              : editing ? `Edit ${shownRequestId(editing.requestId)}` : "New travel claim"}
           </h1>
           <p className="text-xs text-slate-500">
-            The system applies your Band {user.band} policy automatically — you only enter what happened.
+            {editing?.correctShare
+              ? `Fix ${editing.correctShare.name}'s details on team claim ${editing.requestId} and submit. Only their share is worked out again and sent back for approval; everyone else's claim stays as it is.`
+              : `The system applies your Band ${user.band} policy automatically — you only enter what happened.`}
           </p>
         </div>
       </div>
@@ -264,9 +270,11 @@ export default function NewRequest({
               <ArrowLeft size={16} /> <span className="hidden sm:inline">Back</span>
             </button>
             <div className="flex flex-1 gap-2 sm:flex-none">
-              <button className="btn-ghost flex-1 whitespace-nowrap sm:flex-none" onClick={() => save(false)} disabled={busy}>
-                Save draft
-              </button>
+              {!editing?.correctShare && (
+                <button className="btn-ghost flex-1 whitespace-nowrap sm:flex-none" onClick={() => save(false)} disabled={busy}>
+                  Save draft
+                </button>
+              )}
               {step < STEPS.length - 1 ? (
                 <button
                   className="btn-primary flex-1 sm:flex-none"
@@ -282,7 +290,7 @@ export default function NewRequest({
                   onClick={() => save(true)}
                   disabled={busy || computation.errors.length > 0 || dupes.length > 0}
                 >
-                  {busy ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />} Submit request
+                  {busy ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />} {editing?.correctShare ? "Resubmit this share" : "Submit request"}
                 </button>
               )}
             </div>

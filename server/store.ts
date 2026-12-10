@@ -10,7 +10,7 @@
 import crypto from "crypto";
 import { appendRow, readTab, readTabs, rowExists, updateRow, withLock, type Row } from "./db.js";
 import type {
-  ApprovalRow, InsideCityBlockEntry, Leg, Policy, RequestRecord, SessionUser, StageKey, Status, TeamMember, UnlockRequest,
+  ApprovalRow, InsideCityBlockEntry, Leg, Policy, RequestRecord, SessionUser, ShareCorrection, StageKey, Status, TeamMember, UnlockRequest,
   VehicleRegistration,
 } from "../shared/types.js";
 
@@ -160,6 +160,17 @@ export async function deptHeadIdFor(_employeeId: string): Promise<string> {
   return "";
 }
 
+/** A team claim's share corrections, stored as JSON; anything unreadable counts as none. */
+function corrections(cell: string | undefined): ShareCorrection[] {
+  if (!cell) return [];
+  try {
+    const list = JSON.parse(cell);
+    return Array.isArray(list) ? list.filter((c) => c && typeof c === "object" && c.requestId) : [];
+  } catch {
+    return [];
+  }
+}
+
 // ── Packing repeating data into a single cell ───────────────────────────────
 
 function packTeam(members: TeamMember[]): string {
@@ -256,6 +267,7 @@ export function toRequest(r: Row & { _row: string }): RequestRecord & { _row: st
     companyAmountsAt: r.company_amounts_at || "",
     linkedTo: r.linked_to || "",
     businessUnit: r.workplace_group || "",
+    shareCorrections: corrections(r.share_corrections),
     destination: r.destination,
     startTime: r.start_time,
     endTime: r.end_time,
@@ -361,6 +373,7 @@ export function fromRequest(req: RequestRecord): Row {
     company_amounts_at: req.companyAmountsAt,
     linked_to: req.linkedTo,
     workplace_group: req.businessUnit || "",
+    share_corrections: req.shareCorrections?.length ? JSON.stringify(req.shareCorrections) : "",
     destination: req.destination,
     start_time: req.startTime,
     end_time: req.endTime,

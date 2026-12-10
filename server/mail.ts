@@ -106,7 +106,10 @@ function travellersOf(record: RequestRecord) {
 }
 
 /** Works out one entry per address for this event. */
-async function recipientsFor(record: RequestRecord, event: ClaimEvent, token: string): Promise<Map<string, Recipient>> {
+/** Who filed a team claim, for a teammate's share: they are the one who corrects it. */
+export interface Filer { email: string; name: string }
+
+async function recipientsFor(record: RequestRecord, event: ClaimEvent, token: string, filer?: Filer): Promise<Map<string, Recipient>> {
   const out = new Map<string, Recipient>();
   const get = (email: string) => {
     let r = out.get(email);
@@ -122,8 +125,15 @@ async function recipientsFor(record: RequestRecord, event: ClaimEvent, token: st
       r.traveller = true;
       r.name = t.name;
     }
-    const me = clean(record.email);
-    if (me) get(me).submitter = true;
+    // On a teammate's share the person who filed the team claim is the submitter, not the teammate.
+    if (filer && clean(filer.email)) {
+      const f = get(clean(filer.email));
+      f.submitter = true;
+      if (!f.name) f.name = filer.name;
+    } else {
+      const me = clean(record.email);
+      if (me) get(me).submitter = true;
+    }
   };
   const addSupervisors = () => {
     for (const t of travellers) {
@@ -296,9 +306,9 @@ function bodyFor(record: RequestRecord, event: ClaimEvent, r: Recipient, link: s
  * Never throws; a failure here just means no mails for the event.
  * `link` is where the app is reachable, for the "open" link in the mail.
  */
-export async function planClaimMail(record: RequestRecord, event: ClaimEvent, link: string, token = ""): Promise<MailBatch> {
+export async function planClaimMail(record: RequestRecord, event: ClaimEvent, link: string, token = "", filer?: Filer): Promise<MailBatch> {
   try {
-    const recipients = await recipientsFor(record, event, token);
+    const recipients = await recipientsFor(record, event, token, filer);
     if (!recipients.size) console.warn(`[mail] ${record.requestId}: nobody to notify — no email addresses on the claim.`);
     const subject = `[TA/DA] ${headline(record, event)}`;
     return {

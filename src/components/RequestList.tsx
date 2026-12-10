@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { rememberScroll, restoreScroll, useSticky } from "../lib/sticky.js";
 import { ChevronRight, Download, FileSpreadsheet, RotateCcw, UploadCloud, X } from "lucide-react";
 import { api, type RequestListItem } from "../api.js";
 import { STATUS_GROUPS, STATUS_LABEL, type StatusGroup } from "../../shared/types.js";
@@ -33,14 +34,17 @@ export default function RequestList({
 }) {
   const [rows, setRows] = useState<RequestListItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [q, setQ] = useState("");
-  const [status, setStatus] = useState("");
-  const [department, setDepartment] = useState("");
+  // Filters stay as they were when a claim is opened from this list and Back is pressed.
+  const listKey = `${scope}|${title}`;
+  const [q, setQ] = useSticky(`${listKey}|q`, "");
+  const [status, setStatus] = useSticky(`${listKey}|status`, "");
+  const [department, setDepartment] = useSticky(`${listKey}|department`, "");
   /** A workplace group name, NO_UNIT for claims saved before units were recorded, or "" for all. */
-  const [unit, setUnit] = useState("");
-  const [travelScope, setTravelScope] = useState("");
-  const [waiting, setWaiting] = useState("");
-  const [quick, setQuick] = useState("");
+  const [unit, setUnit] = useSticky(`${listKey}|unit`, "");
+  const [travelScope, setTravelScope] = useSticky(`${listKey}|travel`, "");
+  const [waiting, setWaiting] = useSticky(`${listKey}|waiting`, "");
+  const [quick, setQuick] = useSticky(`${listKey}|quick`, "");
+  const open = (id: string) => { rememberScroll(listKey); onOpen(id); };
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [exporting, setExporting] = useState(false);
   const [exportNotice, setExportNotice] = useState<{ tone: "warn" | "error"; text: string } | null>(null);
@@ -51,7 +55,7 @@ export default function RequestList({
     setLoading(true);
     api.requests(scope)
       .then((r) => setRows(r.requests))
-      .finally(() => setLoading(false));
+      .finally(() => { setLoading(false); restoreScroll(listKey); });
   }, [scope, refreshKey, reload]);
 
   // Filter options come from the data itself, so a new department in the sheet
@@ -321,7 +325,7 @@ export default function RequestList({
                     </label>
                   )}
                   <button
-                    onClick={() => onOpen(r.requestId)}
+                    onClick={() => open(r.requestId)}
                     className="w-full min-w-0 rounded-xl border border-slate-200 p-3 text-left transition active:bg-slate-50"
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -378,7 +382,7 @@ export default function RequestList({
                   {filtered.map((r) => (
                     <tr
                       key={r.requestId}
-                      onClick={() => onOpen(r.requestId)}
+                      onClick={() => open(r.requestId)}
                       className="cursor-pointer transition hover:bg-slate-50"
                     >
                       {selectable && (

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { rememberScroll, restoreScroll, useSticky } from "../lib/sticky.js";
 import { Coins, FileDown, FileSpreadsheet, FileText, Loader2, Scissors, Wallet } from "lucide-react";
 import { api, type RequestListItem } from "../api.js";
 import type { Policy, SessionUser } from "../../shared/types.js";
@@ -53,15 +54,16 @@ export default function Reports({
   const [rows, setRows] = useState<RequestListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [basis, setBasis] = useState<Basis>("submitted");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [department, setDepartment] = useState("");
+  // Kept when a claim is opened from the dashboard and Back is pressed.
+  const [basis, setBasis] = useSticky<Basis>("reports|basis", "submitted");
+  const [from, setFrom] = useSticky("reports|from", "");
+  const [to, setTo] = useSticky("reports|to", "");
+  const [department, setDepartment] = useSticky("reports|department", "");
   /** A workplace group name, "__none" for claims saved before units were recorded, or "" for all. */
-  const [unit, setUnit] = useState("");
-  const [member, setMember] = useState(""); // employeeId
+  const [unit, setUnit] = useSticky("reports|unit", "");
+  const [member, setMember] = useSticky("reports|member", ""); // employeeId
   const [memberQuery, setMemberQuery] = useState("");
-  const [travel, setTravel] = useState<"" | Travel>("");
+  const [travel, setTravel] = useSticky<"" | Travel>("reports|travel", "");
   const [directory, setDirectory] = useState<DirectoryRow[] | null>(null);
   const [directoryError, setDirectoryError] = useState("");
   const [exporting, setExporting] = useState(false);
@@ -70,10 +72,13 @@ export default function Reports({
 
   // A department someone no longer belongs to (or clearing the department
   // entirely) should not leave a stale, invisible member filter in effect.
+  // Not on the first render, though: that would clear a member kept from before opening a claim.
+  const filtersSeen = useRef(false);
   useEffect(() => {
+    if (!filtersSeen.current) { filtersSeen.current = true; return; }
     setMember("");
     setMemberQuery("");
-  }, [department, travel]);
+  }, [department, travel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Everyone's travel requirement, from the 10MS directory. Read once; the claims already on the
   // page do not carry it, so this is what lets the filter group people by it.
@@ -98,7 +103,7 @@ export default function Reports({
     api.requests("everything")
       .then((r) => setRows(r.requests))
       .catch((err) => setError((err as Error).message))
-      .finally(() => setLoading(false));
+      .finally(() => { setLoading(false); restoreScroll("reports"); });
   }, []);
 
   const departments = useMemo(
@@ -514,7 +519,7 @@ export default function Reports({
             {claims.map((r) => (
               <li key={r.requestId}>
                 <button
-                  onClick={() => onOpen(r.requestId)}
+                  onClick={() => { rememberScroll("reports"); onOpen(r.requestId); }}
                   className="w-full rounded-lg border border-slate-200 p-3 text-left transition active:bg-slate-50"
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -569,7 +574,7 @@ export default function Reports({
                 {claims.map((r) => (
                   <tr
                     key={r.requestId}
-                    onClick={() => onOpen(r.requestId)}
+                    onClick={() => { rememberScroll("reports"); onOpen(r.requestId); }}
                     className="cursor-pointer transition hover:bg-slate-50 print:cursor-auto"
                   >
                     <td className="whitespace-nowrap px-2 py-2 font-mono text-xs text-slate-600">{r.requestId}</td>
