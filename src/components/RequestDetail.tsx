@@ -140,6 +140,12 @@ export default function RequestDetail({
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="font-mono text-base font-bold text-slate-900 sm:text-lg">{shownRequestId(r.requestId)}</h1>
               <StatusBadge status={r.status} />
+              {/* Once paid, the payment's transaction ID sits beside the status. */}
+              {r.transactionId && (
+                <span className="whitespace-nowrap rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600 ring-1 ring-slate-200">
+                  Txn ID <span className="font-mono text-slate-900">{r.transactionId}</span>
+                </span>
+              )}
               {detail.group && (
                 <span className="whitespace-nowrap rounded-full bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-700 ring-1 ring-sky-200">Group claim</span>
               )}
