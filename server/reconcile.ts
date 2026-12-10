@@ -76,40 +76,95 @@ function parseDateCell(v: unknown): string {
   return Number.isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
 }
 
+/** A sheet read into plain cells, row by row (row 0 first). */
+type Grid = unknown[][];
+
+function cellText(v: unknown): string {
+  if (v && typeof v === "object" && !(v instanceof Date)) {
+    // ExcelJS rich text / hyperlink / formula cells.
+    const o = v as { text?: unknown; result?: unknown; richText?: { text: string }[] };
+    if (Array.isArray(o.richText)) return o.richText.map((t) => t.text).join("").trim();
+    if (o.text !== undefined) return String(o.text).trim();
+    if (o.result !== undefined) return String(o.result).trim();
+  }
+  // bKash's CSV pads most cells with a leading tab so Excel keeps them as text.
+  return String(v ?? "").replace(/^[\s\u00a0]+|[\s\u00a0]+$/g, "");
+}
+
+function worksheetGrid(worksheet: ExcelJS.Worksheet): Grid {
+  const width = Math.max(worksheet.columnCount, 20);
+  const grid: Grid = [];
+  for (let r = 1; r <= worksheet.rowCount; r++) {
+    const row = worksheet.getRow(r);
+    const cells: unknown[] = [];
+    for (let c = 1; c <= width; c++) cells.push(row.getCell(c).value);
+    grid.push(cells);
+  }
+  return grid;
+}
+
+/** RFC-4180 CSV: quoted cells, doubled quotes, commas and line breaks inside quotes, CRLF or LF. */
+export function parseCsv(text: string): Grid {
+  const rows: Grid = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  const src = text.replace(/^\uFEFF/, "");
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (quoted) {
+      if (ch === '"') {
+        if (src[i + 1] === '"') { cell += '"'; i++; } else quoted = false;
+      } else cell += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ",") { row.push(cell); cell = ""; }
+    else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && src[i + 1] === "\n") i++;
+      row.push(cell); rows.push(row); row = []; cell = "";
+    } else cell += ch;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+
+/** bKash writes "10/12/2026 16:46:15 PM": day first, as everywhere in Bangladesh. */
+function parseDayFirstDate(v: unknown): string {
+  const m = cellText(v).match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/);
+  if (!m) return parseDateCell(v);
+  const [, d, mo, y] = m;
+  return `${y}-${mo.padStart(2, "0")}-${d.padStart(2, "0")}`;
+}
+
+/** Finds the first row holding all of `needed` (lower-cased labels) and maps every known label to its column. */
+function findHeader(grid: Grid, labels: string[], needed: string[]): { row: number; col: Record<string, number> } | null {
+  for (let r = 0; r < grid.length; r++) {
+    const col: Record<string, number> = {};
+    grid[r].forEach((v, c) => {
+      const t = cellText(v).toLowerCase();
+      if (labels.includes(t) && col[t] === undefined) col[t] = c;
+    });
+    if (needed.every((n) => col[n] !== undefined)) return { row: r, col };
+  }
+  return null;
+}
+
 /**
- * Finds the header row by content rather than a fixed row number — bKash's
+ * The eMoney account statement: Receipt No. / Withdrawn / Opposite Party.
+ * The header row is found by content rather than a fixed row number — bKash's
  * own export has five title/summary rows above it, and that padding isn't
  * guaranteed to stay the same size from one report to the next.
  */
-export function parseSettlementSheet(worksheet: ExcelJS.Worksheet): SettlementRow[] {
-  const width = Math.max(worksheet.columnCount, 20);
-  let headerRow = -1;
-  let colMap: Record<string, number> = {};
-
-  for (let r = 1; r <= worksheet.rowCount; r++) {
-    const row = worksheet.getRow(r);
-    const found: Record<string, number> = {};
-    for (let c = 1; c <= width; c++) {
-      const v = String(row.getCell(c).value ?? "").trim().toLowerCase();
-      if (HEADER_LABELS.includes(v)) found[v] = c;
-    }
-    if (found["receipt no."] && found["withdrawn"] && found["opposite party"]) {
-      headerRow = r;
-      colMap = found;
-      break;
-    }
-  }
-  if (headerRow < 0) return [];
-
+function statementRows(grid: Grid): SettlementRow[] | null {
+  const header = findHeader(grid, HEADER_LABELS, ["receipt no.", "withdrawn", "opposite party"]);
+  if (!header) return null;
   const rows: SettlementRow[] = [];
-  for (let r = headerRow + 1; r <= worksheet.rowCount; r++) {
-    const row = worksheet.getRow(r);
-    const cell = (label: string) => (colMap[label] ? row.getCell(colMap[label]).value : undefined);
+  for (let r = header.row + 1; r < grid.length; r++) {
+    const cell = (label: string) => (header.col[label] !== undefined ? grid[r][header.col[label]] : undefined);
 
-    const receiptNo = String(cell("receipt no.") ?? "").trim();
+    const receiptNo = cellText(cell("receipt no."));
     if (!receiptNo) continue;
 
-    const status = String(cell("transaction status") ?? "").trim();
+    const status = cellText(cell("transaction status"));
     if (!/completed/i.test(status)) continue;
 
     // Money out has a value in Withdrawn; money in (e.g. the bulk "eMoney
@@ -117,8 +172,8 @@ export function parseSettlementSheet(worksheet: ExcelJS.Worksheet): SettlementRo
     const withdrawn = parseAmountCell(cell("withdrawn"));
     if (withdrawn === null) continue;
 
-    const oppositeParty = String(cell("opposite party") ?? "");
-    const details = String(cell("details") ?? "");
+    const oppositeParty = cellText(cell("opposite party"));
+    const details = cellText(cell("details"));
     const bkashNumber = extractBkash(oppositeParty) || extractBkash(details);
     if (!bkashNumber) continue;
 
@@ -127,11 +182,55 @@ export function parseSettlementSheet(worksheet: ExcelJS.Worksheet): SettlementRo
       completionDate: parseDateCell(cell("completion time")),
       amount: Math.abs(withdrawn),
       bkashNumber,
-      rawOppositeParty: oppositeParty.trim(),
+      rawOppositeParty: oppositeParty,
       status,
     });
   }
   return rows;
+}
+
+const BULK_LABELS = ["credit msisdn", "transactionid", "transaction details", "amount", "status", "finished timestamp", "transaction timestamp", "validation result"];
+
+/** The bulk-payment report (BulkReport_….csv): Credit Msisdn / TransactionID / Amount / Status. */
+function bulkReportRows(grid: Grid): SettlementRow[] | null {
+  const header = findHeader(grid, BULK_LABELS, ["credit msisdn", "transactionid", "amount"]);
+  if (!header) return null;
+  const rows: SettlementRow[] = [];
+  for (let r = header.row + 1; r < grid.length; r++) {
+    const cell = (label: string) => (header.col[label] !== undefined ? grid[r][header.col[label]] : undefined);
+
+    const receiptNo = cellText(cell("transactionid"));
+    if (!receiptNo) continue;
+
+    const status = cellText(cell("status"));
+    if (!/completed/i.test(status)) continue;
+
+    const amount = parseAmountCell(cellText(cell("amount")));
+    if (amount === null) continue;
+
+    const details = cellText(cell("transaction details"));
+    const bkashNumber = normalizeBkash(cellText(cell("credit msisdn"))) || extractBkash(details);
+    if (!bkashNumber) continue;
+
+    rows.push({
+      receiptNo,
+      completionDate: parseDayFirstDate(cell("finished timestamp") ?? cell("transaction timestamp")),
+      amount: Math.abs(amount),
+      bkashNumber,
+      rawOppositeParty: details || cellText(cell("credit msisdn")),
+      status,
+    });
+  }
+  return rows;
+}
+
+/** Reads either bKash export — the statement or the bulk-payment report — whichever layout the grid has. */
+export function parseSettlementGrid(grid: Grid): SettlementRow[] {
+  return statementRows(grid) ?? bulkReportRows(grid) ?? [];
+}
+
+export function parseSettlementSheet(worksheet: ExcelJS.Worksheet): SettlementRow[] {
+  return parseSettlementGrid(worksheetGrid(worksheet));
 }
 
 function confidenceFor(expected: number, actual: number): Confidence {
