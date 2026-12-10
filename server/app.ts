@@ -32,7 +32,7 @@ import {
 import {
   addBusinessDays, cfgNum, cfgStr, computeRequest, settleBeforeNewClaim, eligibleModes, money, personalVehicleRateFor, teamPayoutSplit, todayISO,
 } from "../shared/policy.js";
-import { matchSettlement, normalizeBkash, parseSettlementSheet } from "./reconcile.js";
+import { matchSettlement, normalizeBkash, parseCsv, parseSettlementGrid, parseSettlementSheet } from "./reconcile.js";
 import { STATUS_GROUPS, type StatusGroup, type Role } from "../shared/types.js";
 import type {
   InsideCityBlockEntry, MailBatch, RequestDraft, RequestRecord, SessionUser, Status, TeamMember, UnlockRequest, VehicleRegistration,
@@ -2015,19 +2015,26 @@ app.post("/api/requests/payment-reconcile/preview", requireAuth, handler(async (
     res.status(400).json({ error: "No file received." });
     return;
   }
-  const workbook = new ExcelJS.Workbook();
-  try {
-    await workbook.xlsx.load(Buffer.from(contentBase64, "base64"));
-  } catch {
-    res.status(400).json({ error: "That doesn't look like a valid .xlsx file." });
-    return;
+  const bytes = Buffer.from(contentBase64, "base64");
+  let fileRows;
+  // An .xlsx is a zip ("PK…"); anything else is read as bKash's CSV bulk report.
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
+    const workbook = new ExcelJS.Workbook();
+    try {
+      await workbook.xlsx.load(bytes);
+    } catch {
+      res.status(400).json({ error: "That doesn't look like a valid .xlsx file." });
+      return;
+    }
+    const worksheet = workbook.worksheets[0];
+    if (!worksheet) {
+      res.status(400).json({ error: "The file has no sheet to read." });
+      return;
+    }
+    fileRows = parseSettlementSheet(worksheet);
+  } else {
+    fileRows = parseSettlementGrid(parseCsv(bytes.toString("utf8")));
   }
-  const worksheet = workbook.worksheets[0];
-  if (!worksheet) {
-    res.status(400).json({ error: "The file has no sheet to read." });
-    return;
-  }
-  const fileRows = parseSettlementSheet(worksheet);
   if (!fileRows.length) {
     res.status(400).json({ error: "No completed payout rows were found in this file — check it's the right export." });
     return;

@@ -91,7 +91,7 @@ export default function PaymentReconcileModal({
         {step === "upload" && (
           <>
             <p className="text-sm text-slate-600">
-              Upload the bKash/eMoney settlement export (.xlsx) from a payout run. Its rows are matched
+              Upload the bKash/eMoney settlement export (.xlsx) or the bulk payment report (BulkReport….csv) from a payout run. Its rows are matched
               against every claim waiting on Finance for payment, by bKash number and amount — nothing is
               marked paid until you review the matches and confirm.
             </p>
@@ -99,12 +99,12 @@ export default function PaymentReconcileModal({
               {busy ? <Spinner label="Reading file…" /> : (
                 <>
                   <Upload size={24} className="text-slate-400" />
-                  <span className="text-sm font-medium text-slate-700">Choose a .xlsx file</span>
+                  <span className="text-sm font-medium text-slate-700">Choose a .xlsx or .csv file</span>
                 </>
               )}
               <input
                 type="file"
-                accept=".xlsx"
+                accept=".xlsx,.csv,text/csv"
                 className="hidden"
                 disabled={busy}
                 onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); }}
