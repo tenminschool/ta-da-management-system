@@ -203,6 +203,42 @@ export default function App() {
     return () => { cancelled = true; };
   }, [authLoading, tenmsUser, auth, bootstrap, refreshSession]);
 
+  // (Hooks: kept above the early returns below, so they run on every render.)
+  // Every screen change is a step in the browser's history, so the browser's or phone's Back (and
+  // the ← on a claim) returns to exactly the screen before — the same tab, with its filters.
+  const restoringHistory = useRef(false);
+  const historyIndex = useRef(0);
+  useEffect(() => {
+    if (!user) return;
+    // A payment-confirmation link's "ack" is acted on once, never replayed from history.
+    const shown = view.name === "detail" ? { name: "detail", requestId: (view as { requestId: string }).requestId } : view;
+    if (restoringHistory.current) {
+      restoringHistory.current = false;
+      return;
+    }
+    const current = window.history.state as { tada?: boolean; view?: unknown; workspace?: string; index?: number } | null;
+    if (!current?.tada) {
+      historyIndex.current = 0;
+      window.history.replaceState({ tada: true, view: shown, workspace, index: 0 }, "");
+      return;
+    }
+    if (JSON.stringify(current.view) === JSON.stringify(shown) && current.workspace === workspace) return;
+    historyIndex.current = (current.index ?? historyIndex.current) + 1;
+    window.history.pushState({ tada: true, view: shown, workspace, index: historyIndex.current }, "");
+  }, [view, workspace, user]);
+  useEffect(() => {
+    const onPop = (e: PopStateEvent) => {
+      const st = e.state as { tada?: boolean; view?: View; workspace?: Workspace; index?: number } | null;
+      if (!st?.tada || !st.view) return;
+      restoringHistory.current = true;
+      historyIndex.current = st.index ?? 0;
+      if (st.workspace) setWorkspace(st.workspace);
+      setView(st.view);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
   if (booting || authLoading) return <Spinner label="Starting up…" />;
   if (!user) {
     return (
@@ -248,41 +284,6 @@ export default function App() {
 
   // A dashboard card arrives as "my-requests:returned" — the list it opens is
   // the same one the sidebar opens, just narrowed to that card.
-  // Every screen change is a step in the browser's history, so the browser's or phone's Back (and
-  // the ← on a claim) returns to exactly the screen before — the same tab, with its filters.
-  const restoringHistory = useRef(false);
-  const historyIndex = useRef(0);
-  useEffect(() => {
-    if (!user) return;
-    // A payment-confirmation link's "ack" is acted on once, never replayed from history.
-    const shown = view.name === "detail" ? { name: "detail", requestId: (view as { requestId: string }).requestId } : view;
-    if (restoringHistory.current) {
-      restoringHistory.current = false;
-      return;
-    }
-    const current = window.history.state as { tada?: boolean; view?: unknown; workspace?: string; index?: number } | null;
-    if (!current?.tada) {
-      historyIndex.current = 0;
-      window.history.replaceState({ tada: true, view: shown, workspace, index: 0 }, "");
-      return;
-    }
-    if (JSON.stringify(current.view) === JSON.stringify(shown) && current.workspace === workspace) return;
-    historyIndex.current = (current.index ?? historyIndex.current) + 1;
-    window.history.pushState({ tada: true, view: shown, workspace, index: historyIndex.current }, "");
-  }, [view, workspace, user]);
-  useEffect(() => {
-    const onPop = (e: PopStateEvent) => {
-      const st = e.state as { tada?: boolean; view?: View; workspace?: Workspace; index?: number } | null;
-      if (!st?.tada || !st.view) return;
-      restoringHistory.current = true;
-      historyIndex.current = st.index ?? 0;
-      if (st.workspace) setWorkspace(st.workspace);
-      setView(st.view);
-    };
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, []);
-
   const go = (name: string) => {
     const [view, group] = name.split(":");
     setView(group ? { name: view, group: group as StatusGroup } : { name: view });
