@@ -44,8 +44,18 @@ interface NavItem {
 }
 
 /** The screen saved in this tab's current history entry (it survives a page refresh), if any. */
+const SCREEN_KEY = "screen:last";
+type SavedScreen = { tada?: boolean; view?: View; workspace?: Workspace; index?: number };
+/** Also kept in sessionStorage: the 10MS sign-in library clears the history entry while it restores a session. */
+function saveScreen(st: SavedScreen) {
+  try { sessionStorage.setItem(SCREEN_KEY, JSON.stringify(st)); } catch { /* storage off */ }
+}
+function storedScreen(): SavedScreen | null {
+  try { return JSON.parse(sessionStorage.getItem(SCREEN_KEY) || "null"); } catch { return null; }
+}
 function reloadedScreen(): { view: View; workspace: Workspace; index: number } | null {
-  const st = window.history.state as { tada?: boolean; view?: View; workspace?: Workspace; index?: number } | null;
+  const fromHistory = window.history.state as SavedScreen | null;
+  const st = fromHistory?.tada && fromHistory.view ? fromHistory : storedScreen();
   if (!st?.tada || !st.view) return null;
   // An email link (?request=, ?view=) decides the screen itself.
   const q = new URLSearchParams(window.location.search);
@@ -226,17 +236,24 @@ export default function App() {
     const shown = view.name === "detail" ? { name: "detail", requestId: (view as { requestId: string }).requestId } : view;
     if (restoringHistory.current) {
       restoringHistory.current = false;
+      saveScreen({ tada: true, view: shown as View, workspace, index: historyIndex.current });
       return;
     }
     const current = window.history.state as { tada?: boolean; view?: unknown; workspace?: string; index?: number } | null;
     if (!current?.tada) {
+      // Nothing of this app's behind this entry any more, so Back on a claim must not step out of it.
       historyIndex.current = 0;
-      window.history.replaceState({ tada: true, view: shown, workspace, index: 0 }, "");
+      window.history.replaceState({ tada: true, view: shown, workspace, index: historyIndex.current }, "");
+      saveScreen({ tada: true, view: shown as View, workspace, index: historyIndex.current });
       return;
     }
-    if (JSON.stringify(current.view) === JSON.stringify(shown) && current.workspace === workspace) return;
+    if (JSON.stringify(current.view) === JSON.stringify(shown) && current.workspace === workspace) {
+      saveScreen({ tada: true, view: shown as View, workspace, index: current.index ?? 0 });
+      return;
+    }
     historyIndex.current = (current.index ?? historyIndex.current) + 1;
     window.history.pushState({ tada: true, view: shown, workspace, index: historyIndex.current }, "");
+    saveScreen({ tada: true, view: shown as View, workspace, index: historyIndex.current });
   }, [view, workspace, user]);
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
@@ -326,6 +343,7 @@ export default function App() {
       setSignInError("");
       // The next person to sign in on this tab starts on the dashboard, not on this person's screen.
       window.history.replaceState(null, "");
+      try { sessionStorage.removeItem(SCREEN_KEY); } catch { /* storage off */ }
     }
   }
 
