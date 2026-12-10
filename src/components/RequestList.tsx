@@ -77,11 +77,12 @@ export default function RequestList({
   const groupStatuses = group ? (STATUS_GROUPS[group].statuses as readonly string[]) : null;
   const quickStatuses = quick ? quickFilters?.find((f) => f.key === quick)?.statuses ?? null : null;
 
-  const filtered = useMemo(() => {
+  // Everything but the quick buttons: what those buttons count, so their numbers follow the
+  // workplace group, search and other filters.
+  const beforeQuick = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return rows.filter((r) => {
       if (groupStatuses && !groupStatuses.includes(r.status)) return false;
-      if (quickStatuses && !quickStatuses.includes(r.status)) return false;
       if (status && r.status !== status) return false;
       if (department && r.department !== department) return false;
       if (unit && (unit === NO_UNIT ? !!r.businessUnit : r.businessUnit !== unit)) return false;
@@ -91,7 +92,11 @@ export default function RequestList({
       return [r.requestId, r.employeeName, r.employeeId, r.email, r.city, r.destination, r.purpose, r.department]
         .some((v) => String(v || "").toLowerCase().includes(needle));
     });
-  }, [rows, q, status, department, unit, travelScope, waiting, groupStatuses, quickStatuses]);
+  }, [rows, q, status, department, unit, travelScope, waiting, groupStatuses]);
+  const filtered = useMemo(
+    () => (quickStatuses ? beforeQuick.filter((r) => quickStatuses.includes(r.status)) : beforeQuick),
+    [beforeQuick, quickStatuses],
+  );
 
   const activeFilters = [status, department, unit, travelScope, waiting, quick, q.trim()].filter(Boolean).length;
   const pickedRows = filtered.filter((r) => picked.has(r.requestId));
@@ -231,8 +236,8 @@ export default function RequestList({
                   {f.label}
                   <span className="ml-1.5 tabular-nums opacity-70">
                     {f.key
-                      ? rows.filter((r) => quickFilters.find((x) => x.key === f.key)!.statuses.includes(r.status)).length
-                      : rows.length}
+                      ? beforeQuick.filter((r) => quickFilters.find((x) => x.key === f.key)!.statuses.includes(r.status)).length
+                      : beforeQuick.length}
                   </span>
                 </button>
               ))}
