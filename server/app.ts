@@ -1806,6 +1806,20 @@ app.post("/api/requests/:id/action", requireAuth, handler(async (req, res) => {
       ? "manager_approved"
       : record.advanceStatus,
   };
+  // A teammate's share whose email was not found when the team claim was submitted: look it up
+  // now, so the teammate hears about their own share too (and keep it for next time).
+  if (record.linkedTo && !String(updated.email || "").trim()) {
+    const token = String(req.headers["x-tenms-token"] || "");
+    if (token) {
+      try {
+        const found = (await searchAdmins(token, record.employeeId, 25)).find((p) => p.employeeId === record.employeeId)
+          ?? (record.employeeName ? (await searchAdmins(token, record.employeeName, 25)).find((p) => p.employeeId === record.employeeId) : undefined);
+        if (found?.email) updated.email = found.email.toLowerCase();
+      } catch (err) {
+        console.warn(`[mail] could not look up ${record.employeeId}'s email:`, (err as Error).message);
+      }
+    }
+  }
   await updateRow("Requests", row._row, fromRequest(updated));
 
   // This desk's decision and the next desk's "Pending" go into the same row in

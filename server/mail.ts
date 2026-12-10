@@ -213,7 +213,7 @@ function headline(record: RequestRecord, event: ClaimEvent): string {
   return event.kind === "rejected" ? `${id} rejected by ${stage}` : `${id} returned by ${stage}`;
 }
 
-function nextStepFor(record: RequestRecord, event: ClaimEvent, r: Recipient): string {
+function nextStepFor(record: RequestRecord, event: ClaimEvent, r: Recipient, filer?: Filer): string {
   if (event.kind === "paid") {
     return r.traveller
       ? "Please confirm the money reached you. You cannot raise a new claim until this one is answered."
@@ -225,7 +225,10 @@ function nextStepFor(record: RequestRecord, event: ClaimEvent, r: Recipient): st
   }
   if (event.kind === "rejected") return "The claim has been closed and will not be paid.";
   if (event.kind === "returned") {
-    return r.submitter ? "Please correct it and submit it again." : "The submitter needs to correct it and submit it again.";
+    if (r.submitter) return filer ? `This is ${record.employeeName}'s share of your team claim. Please correct it and submit it again.` : "Please correct it and submit it again.";
+    return filer && r.traveller
+      ? `This is your share of the team claim ${record.linkedTo}. ${filer.name || "The person who filed it"} will correct it and submit it again; you don't need to do anything.`
+      : "The submitter needs to correct it and submit it again.";
   }
   if (event.kind === "submitted") return "It is now with the supervisor for approval.";
   if (event.stage === "manager_review") return "It is now with HR for review.";
@@ -233,7 +236,7 @@ function nextStepFor(record: RequestRecord, event: ClaimEvent, r: Recipient): st
   return "Finance has approved it; payment will follow.";
 }
 
-function bodyFor(record: RequestRecord, event: ClaimEvent, r: Recipient, link: string): string {
+function bodyFor(record: RequestRecord, event: ClaimEvent, r: Recipient, link: string, filer?: Filer): string {
   const lines: string[] = [];
   lines.push(`<p>Hello${r.name ? ` ${esc(r.name)}` : ""},</p>`);
   lines.push(`<p><b>${esc(headline(record, event))}</b></p>`);
@@ -270,7 +273,7 @@ function bodyFor(record: RequestRecord, event: ClaimEvent, r: Recipient, link: s
       `</table>`,
   );
 
-  const next = nextStepFor(record, event, r);
+  const next = nextStepFor(record, event, r, filer);
   if (next) lines.push(`<p>${esc(next)}</p>`);
   if (link && event.kind === "paid" && r.traveller) {
     // "Yes" signs the person in, opens the claim and records the receipt. Nothing happens on
@@ -318,7 +321,7 @@ export async function planClaimMail(record: RequestRecord, event: ClaimEvent, li
         to,
         // Only the person paid is asked to confirm; their supervisor is just told it was paid.
         subject: event.kind === "paid" && !r.traveller ? `[TA/DA] ${record.requestId} paid to ${record.employeeName}` : subject,
-        body: bodyFor(record, event, r, link),
+        body: bodyFor(record, event, r, link, filer),
       })),
     };
   } catch (err) {
