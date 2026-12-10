@@ -46,10 +46,17 @@ let pool: pg.Pool | null = null;
  * on first use and closed when the response ends (see requestPoolMiddleware). Outside a request —
  * scripts, tests — one shared pool is used as usual.
  */
-const requestPools = new AsyncLocalStorage<{ pool: pg.Pool | null }>();
+/**
+ * Per request on a Worker: its own pool, its own schema check and its own lock queue. A Worker may
+ * not wait on a promise another request created (it fails with "This promise was created by a
+ * request that has since ended"), and one that request never finished would stall every later
+ * request on that instance — so nothing pending is ever shared between requests.
+ */
+interface RequestStore { pool: pg.Pool | null; ready?: Promise<void>; lockChain?: Promise<unknown> }
+const requestPools = new AsyncLocalStorage<RequestStore>();
 
 export function requestPoolMiddleware(_req: unknown, res: { on(event: "close", fn: () => void): unknown }, next: () => void): void {
-  const store: { pool: pg.Pool | null } = { pool: null };
+  const store: RequestStore = { pool: null };
   res.on("close", () => {
     store.pool?.end().catch(() => {});
     store.pool = null;
@@ -88,9 +95,12 @@ export function dbPool(): pg.Pool {
 export function useDbPool(p: pg.Pool): void {
   pool = p;
   ready = null;
+  schemaDone = false;
 }
 
 let ready: Promise<void> | null = null;
+/** Set once a schema check has finished: later requests skip it. A plain flag, safe to share. */
+let schemaDone = false;
 
 const SCHEMA_LOCK_KEY = 7_201_0002;
 
@@ -104,8 +114,22 @@ const SCHEMA_LOCK_KEY = 7_201_0002;
  * an advisory lock so two instances starting together cannot both seed.
  */
 function ensureSchema(): Promise<void> {
+  if (schemaDone) return Promise.resolve();
+  // On a Worker the check belongs to this request alone (see RequestStore).
+  const store = requestPools.getStore();
+  if (store) return (store.ready ??= checkSchema().then(() => { schemaDone = true; }, (err) => { store.ready = undefined; throw err; }));
   if (!ready) {
-    ready = (async () => {
+    ready = checkSchema().then(() => { schemaDone = true; }, (err) => {
+      ready = null;
+      throw err;
+    });
+  }
+  return ready;
+}
+
+function checkSchema(): Promise<void> {
+  {
+    return (async () => {
       const db = dbPool();
 
       const missing = async (client: Queryable) => {
@@ -159,12 +183,8 @@ function ensureSchema(): Promise<void> {
         await c.query("SELECT pg_advisory_unlock($1)", [SCHEMA_LOCK_KEY]).catch(() => {});
         c.release();
       }
-    })().catch((err) => {
-      ready = null;
-      throw err;
-    });
+    })();
   }
-  return ready;
 }
 
 /** Makes sure the schema exists; exposed for the setup script. */
@@ -346,7 +366,12 @@ export function withLock<T>(fn: () => Promise<T>): Promise<T> {
       c.release();
     }
   };
-  const next = lockChain.then(run, run);
-  lockChain = next.catch(() => undefined);
+  // Queued behind this request's own earlier locked work only; the Postgres advisory lock is what
+  // orders requests and instances against one another.
+  const store = requestPools.getStore();
+  const chain = store ? (store.lockChain ?? Promise.resolve()) : lockChain;
+  const next = chain.then(run, run);
+  if (store) store.lockChain = next.catch(() => undefined);
+  else lockChain = next.catch(() => undefined);
   return next;
 }
