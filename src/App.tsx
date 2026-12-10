@@ -43,13 +43,25 @@ interface NavItem {
   badge?: number;
 }
 
+/** The screen saved in this tab's current history entry (it survives a page refresh), if any. */
+function reloadedScreen(): { view: View; workspace: Workspace; index: number } | null {
+  const st = window.history.state as { tada?: boolean; view?: View; workspace?: Workspace; index?: number } | null;
+  if (!st?.tada || !st.view) return null;
+  // An email link (?request=, ?view=) decides the screen itself.
+  const q = new URLSearchParams(window.location.search);
+  if (q.get("request") || q.get("view")) return null;
+  return { view: st.view, workspace: st.workspace === "desk" ? "desk" : "self", index: st.index ?? 0 };
+}
+
 export default function App() {
   const { user: tenmsUser, loading: authLoading, auth, refresh: refreshSession } = useTenMSAuth();
   const [user, setUser] = useState<SessionUser | null>(null);
   const [policy, setPolicy] = useState<Policy | null>(null);
   const [booting, setBooting] = useState(true);
-  const [workspace, setWorkspace] = useState<Workspace>("self");
-  const [view, setView] = useState<View>({ name: "dashboard" });
+  // A refresh keeps the browser's history entry, so the screen shown before it (tab, claim, filters)
+  // is read back from there instead of always starting on the dashboard.
+  const [workspace, setWorkspace] = useState<Workspace>(() => reloadedScreen()?.workspace ?? "self");
+  const [view, setView] = useState<View>(() => reloadedScreen()?.view ?? { name: "dashboard" });
   // Where a claim was opened from, so Back returns there instead of always going home.
   const [backTo, setBackTo] = useState<View | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -207,7 +219,7 @@ export default function App() {
   // Every screen change is a step in the browser's history, so the browser's or phone's Back (and
   // the ← on a claim) returns to exactly the screen before — the same tab, with its filters.
   const restoringHistory = useRef(false);
-  const historyIndex = useRef(0);
+  const historyIndex = useRef(reloadedScreen()?.index ?? 0);
   useEffect(() => {
     if (!user) return;
     // A payment-confirmation link's "ack" is acted on once, never replayed from history.
@@ -312,6 +324,8 @@ export default function App() {
       setWorkspace("self");
       setView({ name: "dashboard" });
       setSignInError("");
+      // The next person to sign in on this tab starts on the dashboard, not on this person's screen.
+      window.history.replaceState(null, "");
     }
   }
 
