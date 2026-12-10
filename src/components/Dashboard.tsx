@@ -57,6 +57,11 @@ export default function Dashboard({
               {[user.band ? `Band ${user.band}` : "", user.gender].filter(Boolean).join(" · ")}
             </span>
           )}
+          {user.businessUnit && (
+            <span className="whitespace-nowrap rounded-full bg-sky-50 px-2.5 py-0.5 text-xs font-semibold text-sky-700 ring-1 ring-sky-200">
+              {user.businessUnit}
+            </span>
+          )}
         </div>
         <p className="mt-1 text-sm text-slate-500">
           {[user.designation, user.workplace, user.department].filter(Boolean).join(" · ")}

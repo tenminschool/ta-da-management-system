@@ -7,6 +7,9 @@ import { Card, Empty, Money, Notice, ProgressBar, SearchInput, Spinner, StatusBa
 import PaymentReconcileModal from "./PaymentReconcile.js";
 import { shownRequestId } from "../lib/requestId";
 
+/** The business-unit filter value for claims saved before units were recorded. */
+const NO_UNIT = "__none";
+
 export default function RequestList({
   scope, title, subtitle, onOpen, refreshKey, showEmployee = true, showFilters = false,
   group, onClearGroup, quickFilters, selectable = false,
@@ -33,6 +36,8 @@ export default function RequestList({
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [department, setDepartment] = useState("");
+  /** A workplace group name, NO_UNIT for claims saved before units were recorded, or "" for all. */
+  const [unit, setUnit] = useState("");
   const [travelScope, setTravelScope] = useState("");
   const [waiting, setWaiting] = useState("");
   const [quick, setQuick] = useState("");
@@ -55,6 +60,11 @@ export default function RequestList({
     () => [...new Set(rows.map((r) => r.department).filter(Boolean))].sort(),
     [rows],
   );
+  const units = useMemo(
+    () => [...new Set(rows.map((r) => r.businessUnit).filter(Boolean))].sort(),
+    [rows],
+  );
+  const hasNoUnit = useMemo(() => rows.some((r) => !r.businessUnit), [rows]);
   const waitingOptions = useMemo(
     () => [...new Set(rows.map((r) => r.waitingOn).filter(Boolean))].sort(),
     [rows],
@@ -70,15 +80,16 @@ export default function RequestList({
       if (quickStatuses && !quickStatuses.includes(r.status)) return false;
       if (status && r.status !== status) return false;
       if (department && r.department !== department) return false;
+      if (unit && (unit === NO_UNIT ? !!r.businessUnit : r.businessUnit !== unit)) return false;
       if (travelScope && r.scope !== travelScope) return false;
       if (waiting && r.waitingOn !== waiting) return false;
       if (!needle) return true;
       return [r.requestId, r.employeeName, r.employeeId, r.email, r.city, r.destination, r.purpose, r.department]
         .some((v) => String(v || "").toLowerCase().includes(needle));
     });
-  }, [rows, q, status, department, travelScope, waiting, groupStatuses, quickStatuses]);
+  }, [rows, q, status, department, unit, travelScope, waiting, groupStatuses, quickStatuses]);
 
-  const activeFilters = [status, department, travelScope, waiting, quick, q.trim()].filter(Boolean).length;
+  const activeFilters = [status, department, unit, travelScope, waiting, quick, q.trim()].filter(Boolean).length;
   const pickedRows = filtered.filter((r) => picked.has(r.requestId));
   const allPicked = !!filtered.length && pickedRows.length === filtered.length;
   const toggle = (id: string) =>
@@ -94,7 +105,7 @@ export default function RequestList({
     setExporting(true);
     setExportNotice(null);
     try {
-      const { blob, filename, skipped, skippedTravellers } = await api.paymentExport([...picked]);
+      const { blob, filename, skipped, skippedTravellers } = await api.paymentExport(pickedRows.map((r) => r.requestId));
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -103,7 +114,7 @@ export default function RequestList({
       URL.revokeObjectURL(url);
       const notes: string[] = [];
       if (skipped.length) {
-        notes.push(`${skipped.length} of ${picked.size} claim(s) were left out of the file — no bKash number to pay: ${skipped.join(", ")}.`);
+        notes.push(`${skipped.length} of ${pickedRows.length} claim(s) were left out of the file — no bKash number to pay: ${skipped.join(", ")}.`);
       }
       if (skippedTravellers.length) {
         notes.push(`${skippedTravellers.length} traveller(s) on a team claim have no bKash number, so their share was left out: ${skippedTravellers.join(", ")}.`);
@@ -123,6 +134,7 @@ export default function RequestList({
     setQ("");
     setStatus("");
     setDepartment("");
+    setUnit("");
     setTravelScope("");
     setWaiting("");
   }
@@ -146,42 +158,59 @@ export default function RequestList({
               )}
             </span>
           )}
-          <div className="flex flex-col gap-2 sm:flex-row sm:gap-3">
+          {/* One grid for the search and every filter, so each gets a sensible width on any screen. */}
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3 lg:grid-cols-4">
             <SearchInput
-              className="flex-1"
+              className="min-w-0 sm:col-span-2"
               value={q}
               onChange={setQ}
               placeholder={showFilters ? "Name, employee ID, request ID, city or purpose" : "Search ID, city or purpose"}
             />
-            <select className="field sm:w-52" value={status} onChange={(e) => setStatus(e.target.value)}>
+            <select className="field min-w-0" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status">
               <option value="">All statuses</option>
               {Object.entries(STATUS_LABEL).map(([k, v]) => (
                 <option key={k} value={k}>{v}</option>
               ))}
             </select>
-          </div>
 
-          {showFilters && (
-            <div className="flex flex-col gap-2 sm:flex-row sm:gap-3">
-              <select className="field sm:flex-1" value={department} onChange={(e) => setDepartment(e.target.value)}>
-                <option value="">All departments</option>
-                {departments.map((d) => (
-                  <option key={d} value={d}>{d}</option>
+            {(showFilters || selectable) && (units.length > 0 || hasNoUnit) && (
+              <select
+                className="field min-w-0"
+                value={unit}
+                // What is ticked must stay what is on screen, so a new unit starts a fresh selection.
+                onChange={(e) => { setUnit(e.target.value); setPicked(new Set()); }}
+                aria-label="Workplace group"
+              >
+                <option value="">All workplace groups</option>
+                {units.map((u) => (
+                  <option key={u} value={u}>{u}</option>
                 ))}
+                {hasNoUnit && <option value={NO_UNIT}>Workplace group not recorded</option>}
               </select>
-              <select className="field sm:flex-1" value={waiting} onChange={(e) => setWaiting(e.target.value)}>
-                <option value="">Any stage</option>
-                {waitingOptions.map((w) => (
-                  <option key={w} value={w}>Waiting on: {w}</option>
-                ))}
-              </select>
-              <select className="field sm:w-44" value={travelScope} onChange={(e) => setTravelScope(e.target.value)}>
-                <option value="">Inside & outside</option>
-                <option value="inside">Inside city</option>
-                <option value="outside">Outside city</option>
-              </select>
-            </div>
-          )}
+            )}
+
+            {showFilters && (
+              <>
+                <select className="field min-w-0" value={department} onChange={(e) => setDepartment(e.target.value)} aria-label="Department">
+                  <option value="">All departments</option>
+                  {departments.map((d) => (
+                    <option key={d} value={d}>{d}</option>
+                  ))}
+                </select>
+                <select className="field min-w-0" value={waiting} onChange={(e) => setWaiting(e.target.value)} aria-label="Stage">
+                  <option value="">Any stage</option>
+                  {waitingOptions.map((w) => (
+                    <option key={w} value={w}>Waiting on: {w}</option>
+                  ))}
+                </select>
+                <select className="field min-w-0" value={travelScope} onChange={(e) => setTravelScope(e.target.value)} aria-label="Inside or outside city">
+                  <option value="">Inside & outside</option>
+                  <option value="inside">Inside city</option>
+                  <option value="outside">Outside city</option>
+                </select>
+              </>
+            )}
+          </div>
 
           {quickFilters?.length && (
             <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
@@ -229,26 +258,26 @@ export default function RequestList({
                 type="checkbox"
                 className="size-5 rounded border-slate-300 text-brand-600 focus:ring-brand-500 sm:size-4"
                 checked={allPicked}
-                ref={(el) => { if (el) el.indeterminate = picked.size > 0 && !allPicked; }}
+                ref={(el) => { if (el) el.indeterminate = pickedRows.length > 0 && !allPicked; }}
                 onChange={(e) => setPicked(e.target.checked ? new Set(filtered.map((r) => r.requestId)) : new Set())}
               />
               Select all
             </label>
             <span className="text-xs text-slate-500">
-              {picked.size ? `${picked.size} selected · ` : ""}
+              {pickedRows.length ? `${pickedRows.length} selected · ` : ""}
               <Money value={pickedRows.reduce((sum, r) => sum + r.finalPayable, 0)} /> payable
             </span>
             <div className="ml-auto flex gap-2">
               <button
                 className="btn-ghost !px-3 !py-1.5 text-xs"
-                disabled={!picked.size}
+                disabled={!pickedRows.length}
                 onClick={() => downloadCSV(`claims-${new Date().toISOString().slice(0, 10)}.csv`, pickedRows)}
               >
                 <Download size={14} /> Download CSV
               </button>
               <button
                 className="btn-primary !px-3 !py-1.5 text-xs"
-                disabled={!picked.size || exporting}
+                disabled={!pickedRows.length || exporting}
                 onClick={exportPaymentFile}
                 title="The bKash bulk-disbursement workbook — Wallet No and Principal Amount filled in, everything else left as it is."
               >
@@ -375,7 +404,7 @@ export default function RequestList({
                         <td className="px-3 py-3">
                           <span className="font-medium text-slate-800">{r.employeeName}</span>
                           <span className="mt-0.5 block text-xs text-slate-400">
-                            {r.employeeId} · Band {r.band} · {r.department}
+                            {[r.employeeId, `Band ${r.band}`, r.department, r.businessUnit].filter(Boolean).join(" · ")}
                           </span>
                         </td>
                       )}

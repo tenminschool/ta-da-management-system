@@ -121,6 +121,8 @@ export interface TenMSRecord {
   profile_img?: string;
   /** Where the person works now, e.g. an office name. */
   current_workplace?: unknown;
+  /** The company group they work in, e.g. "10MS Limited" or "10MS Learning Center Limited": a plain string, or an object with a name. */
+  current_workplace_group?: unknown;
   /** Their home address, as the record holds it: a plain string, or an object of address parts. */
   present_address?: unknown;
   groups?: string[];
@@ -156,6 +158,20 @@ export interface TenMSPerson {
   userId: string;
   /** `bkash_number` on their record, as 01XXXXXXXXX; blank when missing. Server-side only. */
   bkashNumber: string;
+  /** `current_workplace_group` on their record, e.g. "10MS Limited"; blank when missing. */
+  businessUnit: string;
+}
+
+/** A name out of a field that is either a plain string or an object such as `{ id, name }`. */
+export function nameOf(value: unknown): string {
+  if (typeof value === "string") return value.trim();
+  if (value && typeof value === "object") {
+    const o = value as Record<string, unknown>;
+    for (const k of ["name", "title", "label", "value"]) if (typeof o[k] === "string" && (o[k] as string).trim()) return (o[k] as string).trim();
+    const first = Object.values(o).find((v) => typeof v === "string" && v.trim() && !/^\d+$/.test(v.trim()));
+    if (typeof first === "string") return first.trim();
+  }
+  return "";
 }
 
 /**
@@ -193,8 +209,9 @@ export async function searchAdmins(
       supervisor: str(u.supervisor),
       supervisorEmail: str(u.supervisor_email).toLowerCase(),
       supervisorEmployeeId: str(u.supervisor_employee_id),
-      userId: str(u.id),
+      userId: typeof u.id === "number" ? String(u.id) : str(u.id),
       bkashNumber: bkashOf(u.bkash_number),
+      businessUnit: workplaceGroupIn(u),
     }))
     .filter((p) => p.employeeId && p.name);
 }
@@ -316,14 +333,14 @@ export function bkashOf(v: unknown): string {
   return String(v || "").replace(/\D/g, "").replace(/^880/, "0").match(/^01[3-9]\d{8}$/)?.[0] ?? "";
 }
 
-export async function fetchOwnGroups(accessToken: string): Promise<{ email: string; groups: string[]; homeAddress: string; bkashNumber: string } | null> {
+export async function fetchOwnGroups(accessToken: string): Promise<{ email: string; groups: string[]; homeAddress: string; bkashNumber: string; businessUnit: string } | null> {
   try {
     const res = await ask("/v1/admin/me", accessToken);
     if (!res.ok) {
       console.warn(`[tenms] groups request failed (${res.status}).`);
       return null;
     }
-    const body = (await res.json()) as { data?: { user?: { groups?: unknown; username?: unknown; email?: unknown; present_address?: unknown; bkash_number?: unknown } } };
+    const body = (await res.json()) as { data?: { user?: { groups?: unknown; username?: unknown; email?: unknown; present_address?: unknown; bkash_number?: unknown; current_workplace_group?: unknown } } };
     const user = body?.data?.user;
     const groups = user?.groups;
     // Who the token belongs to, so the caller can check it is the person signed in.
@@ -332,6 +349,7 @@ export async function fetchOwnGroups(accessToken: string): Promise<{ email: stri
       email,
       homeAddress: addressOf(user?.present_address),
       bkashNumber: bkashOf(user?.bkash_number),
+      businessUnit: workplaceGroupIn(user),
       groups: Array.isArray(groups) ? groups.filter((g): g is string => typeof g === "string").map((g) => g.trim().toLowerCase()) : [],
     };
   } catch (err) {
@@ -423,6 +441,62 @@ export interface DirectoryPerson {
   department: string;
   /** `travel_requirement` on the 10MS record, as written; blank when the record has none. */
   travelRequirement: string;
+  /** `current_workplace_group` on the 10MS record, e.g. "10MS Limited"; blank when the record has none. */
+  businessUnit: string;
+  /** The 10MS user id, for reading the full profile when the listing leaves a field out. */
+  userId: string;
+}
+
+/**
+ * The workplace group ("10MS Limited", "10MS Learning Center Limited") anywhere in a 10MS record:
+ * `current_workplace_group` itself, or a field like it nested one or two levels down, as a plain
+ * string or an object with a name. An id-only value is skipped.
+ */
+export function workplaceGroupIn(record: unknown, depth = 0): string {
+  if (!record || typeof record !== "object" || Array.isArray(record) || depth > 3) return "";
+  const o = record as Record<string, unknown>;
+  const direct = nameOf(o.current_workplace_group);
+  if (direct && !/^[\d-]+$/.test(direct)) return direct;
+  for (const [k, v] of Object.entries(o)) {
+    if (!/workplace_?group/i.test(k) || /_id$|Id$/.test(k)) continue;
+    const n = nameOf(v);
+    if (n && !/^[\d-]+$/.test(n)) return n;
+  }
+  for (const v of Object.values(o)) {
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      const n = workplaceGroupIn(v, depth + 1);
+      if (n) return n;
+    }
+  }
+  return "";
+}
+
+/** A 10MS user record out of a response body, wherever it sits under `data`. */
+function userIn(body: unknown): Record<string, unknown> | undefined {
+  const data = (body as { data?: unknown })?.data;
+  if (!data || typeof data !== "object") return undefined;
+  const d = data as Record<string, unknown>;
+  return (d.user && typeof d.user === "object" ? d.user : d) as Record<string, unknown>;
+}
+
+/**
+ * Someone's full 10MS profile (`/v1/admin/profile/{userId}`), which carries fields the directory
+ * listing can leave out. `status` is the HTTP status (0 when it could not be reached).
+ */
+export async function readProfile(accessToken: string, userId: string): Promise<{ status: number; user?: Record<string, unknown> }> {
+  if (!userId) return { status: 0 };
+  try {
+    const res = await ask(`/v1/admin/profile/${encodeURIComponent(userId)}`, accessToken);
+    if (!res.ok) return { status: res.status };
+    return { status: res.status, user: userIn(await res.json()) };
+  } catch {
+    return { status: 0 };
+  }
+}
+
+/** `current_workplace_group` from someone's full 10MS profile; blank when it has none or cannot be read. */
+export async function profileWorkplaceGroup(accessToken: string, userId: string): Promise<string> {
+  return workplaceGroupIn((await readProfile(accessToken, userId)).user);
 }
 
 /**
@@ -465,6 +539,8 @@ export async function listDirectoryPeople(accessToken: string): Promise<Director
         name: str(o.name),
         department: str(o.current_department) || str(o.department),
         travelRequirement: str(o.travel_requirement),
+        businessUnit: workplaceGroupIn(o),
+        userId: typeof o.id === "number" ? String(o.id) : str(o.id),
       });
     }
     if (list.length < PAGE || fresh === 0) break;

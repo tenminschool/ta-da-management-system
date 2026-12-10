@@ -66,6 +66,10 @@ export const TABS: TabSpec[] = [
       "company_transport_amount", "company_accommodation_amount", "company_amounts_by", "company_amounts_at",
       "dhaka_office",
       "linked_to",
+      // business_unit was filled from current_business_unit and is no longer used; the unit now
+      // comes from current_workplace_group and lives here.
+      "business_unit",
+      "workplace_group",
     ],
   },
 

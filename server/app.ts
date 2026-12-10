@@ -14,7 +14,7 @@ import {
   withLock, type Row,
 } from "./db.js";
 import { hasRole, signToken, verifyToken, type Session } from "./auth.js";
-import { addressOf, bandForPosition, bkashOf, fetchOwnGroups, listDirectoryPeople, type DirectoryPerson, fetchPermissions, GROUP_FOR_ROLE, PERMISSION_FOR_ROLE, profileBkash, resolveSupervisor, searchAdmins, TenMSVerifyError, verifyAccessToken } from "./tenms.js";
+import { addressOf, bandForPosition, bkashOf, fetchOwnGroups, listDirectoryPeople, nameOf, profileWorkplaceGroup, workplaceGroupIn, type DirectoryPerson, fetchPermissions, GROUP_FOR_ROLE, PERMISSION_FOR_ROLE, profileBkash, resolveSupervisor, searchAdmins, TenMSVerifyError, verifyAccessToken } from "./tenms.js";
 import { documentFileName, MAX_UPLOAD_BYTES, planUpload, UploadError } from "./uploads.js";
 import { planClaimMail, planUnlockMail, planVehicleMail } from "./mail.js";
 import {
@@ -179,6 +179,7 @@ app.post("/api/auth/tenms", handler(async (req, res) => {
     department: hr.department || hr.current_department || "",
     designation: hr.current_hr_position || hr.designation || hr.job_role || "",
     workplace: workplaceOf(hr.current_workplace),
+    businessUnit: workplaceGroupIn(hr),
     homeAddress: addressOf(hr.present_address),
     picture: /^https?:\/\//i.test(hr.profile_img || profile.picture || "") ? (hr.profile_img || profile.picture || "") : "",
     lineManagerId,
@@ -219,16 +220,18 @@ app.get("/api/me", requireAuth, handler(async (req, res) => {
   let homeAddress = current.homeAddress || "";
   // The bKash number too: claims are paid only to the number on the profile.
   let accountNumber = current.accountNumber || "";
-  if (own && sameAccount) { homeAddress = own.homeAddress; accountNumber = own.bkashNumber; }
+  // And the workplace group, which decides which Finance people hear about the claim.
+  let businessUnit = current.businessUnit || "";
+  if (own && sameAccount) { homeAddress = own.homeAddress; accountNumber = own.bkashNumber; businessUnit = own.businessUnit || businessUnit; }
   const paymentMethod = accountNumber ? "bKash" : "";
   if (own && sameAccount) {
     // Roles change only when the permission list was read too; the profile fields always refresh.
     if (permissions) roles = rolesFor(own.groups, permissions);
     const { expiresAt: _e, ...base } = req.session;
-    token = signToken({ ...base, roles, homeAddress, accountNumber, paymentMethod });
+    token = signToken({ ...base, roles, homeAddress, accountNumber, paymentMethod, businessUnit });
   }
   const { expiresAt, ...fresh } = current;
-  res.json({ token, user: { ...fresh, roles, homeAddress, accountNumber, paymentMethod, managesOthers: manages } });
+  res.json({ token, user: { ...fresh, roles, homeAddress, accountNumber, paymentMethod, businessUnit, managesOthers: manages } });
 }));
 
 // ── Reference data ──────────────────────────────────────────────────────────
@@ -379,6 +382,107 @@ app.post("/api/employees/bkash-status", requireAuth, handler(async (req, res) =>
  * page at a time. Only the roles that can open that dashboard may ask.
  */
 let travelCache: { at: number; people: DirectoryPerson[] } | null = null;
+
+/** The whole 10MS directory, read with the signed-in person's token and kept for 10 minutes. */
+async function directoryPeople(token: string): Promise<DirectoryPerson[]> {
+  if (!travelCache || Date.now() - travelCache.at > 10 * 60_000) {
+    travelCache = { at: Date.now(), people: await listDirectoryPeople(token) };
+  }
+  return travelCache.people;
+}
+
+/**
+ * Claims saved before the workplace group was recorded get it from the claimant's 10MS record, the
+ * first time anyone with a 10MS session opens them. It is written back once (only into a blank
+ * cell), so every later list, filter and Finance mail already has it.
+ */
+/** Workplace groups already read from someone's full profile, by 10MS user id; blanks retry after 10 minutes. */
+const workplaceGroupLooked = new Map<string, { unit: string; at: number }>();
+const lookedUp = (userId: string) => {
+  const hit = workplaceGroupLooked.get(userId);
+  return hit && (hit.unit || Date.now() - hit.at < 10 * 60_000) ? hit : undefined;
+};
+
+/**
+ * Finds the claimant of each record in the 10MS directory, by employee ID, then email, then a
+ * directory search by employee ID and by name (the full listing can stop short or leave people
+ * out). Returns the person's listing entry, or undefined when they cannot be found at all.
+ */
+async function claimantInDirectory(r: RequestRecord, people: DirectoryPerson[], token: string): Promise<DirectoryPerson | undefined> {
+  const email = (r.email || "").toLowerCase();
+  const listed = people.find((p) => p.employeeId && p.employeeId === r.employeeId) ?? people.find((p) => p.email && p.email === email);
+  if (listed) return listed;
+  for (const q of [r.employeeId, r.employeeName].filter(Boolean)) {
+    try {
+      const hit = (await searchAdmins(token, q, 25)).find((p) => p.employeeId === r.employeeId || (email && p.email.toLowerCase() === email));
+      if (hit) {
+        const person: DirectoryPerson = { employeeId: hit.employeeId, email: hit.email.toLowerCase(), name: hit.name, department: hit.department, travelRequirement: "", businessUnit: hit.businessUnit, userId: hit.userId };
+        people.push(person);
+        return person;
+      }
+    } catch { /* try the next way */ }
+  }
+  return undefined;
+}
+
+/**
+ * Claims saved before the workplace group was recorded get it from the claimant's 10MS record
+ * (`current_workplace_group`), the first time anyone with a 10MS session opens them. It is written
+ * back once, only into a blank cell, so every later list, filter and Finance mail already has it.
+ * Someone's own claims take it from their own sign-in, which already read their record.
+ */
+async function fillBusinessUnits(records: RequestRecord[], token: string, session?: Session, limit = 20): Promise<Map<string, string>> {
+  /** Why a person's claims are still blank, by employee ID. */
+  const why = new Map<string, string>();
+  const blank = records.filter((r) => !r.businessUnit);
+  if (!blank.length) return why;
+  const found: { r: RequestRecord; unit: string }[] = [];
+  const own = session?.businessUnit || "";
+  const rest: RequestRecord[] = [];
+  for (const r of blank) {
+    if (own && session && r.employeeId === session.employeeId) found.push({ r, unit: own });
+    else rest.push(r);
+  }
+  try {
+    if (rest.length && token) {
+      const people = await directoryPeople(token);
+      // One lookup per person, not per claim.
+      const byPerson = new Map<string, RequestRecord[]>();
+      for (const r of rest) byPerson.set(r.employeeId || r.email, [...(byPerson.get(r.employeeId || r.email) || []), r]);
+      const persons = [...byPerson.values()].slice(0, limit);
+      for (let i = 0; i < persons.length; i += 6) {
+        await Promise.all(persons.slice(i, i + 6).map(async (claims) => {
+          const p = await claimantInDirectory(claims[0], people, token);
+          let unit = p?.businessUnit || "";
+          if (!unit && p?.userId) {
+            const hit = lookedUp(p.userId);
+            if (hit) unit = hit.unit;
+            else {
+              unit = await profileWorkplaceGroup(token, p.userId);
+              workplaceGroupLooked.set(p.userId, { unit, at: Date.now() });
+            }
+            if (unit) p.businessUnit = unit;
+          }
+          if (unit) for (const r of claims) found.push({ r, unit });
+          else {
+            const reason = p ? (p.userId ? "their 10MS profile has no current_workplace_group" : "no 10MS user id to read their profile") : "not found in the 10MS directory";
+            why.set(claims[0].employeeId || claims[0].email, reason);
+            console.warn(`[workplace group] ${claims[0].employeeId || claims[0].email}: ${reason}.`);
+          }
+        }));
+      }
+    }
+    for (const { r, unit } of found) r.businessUnit = unit;
+    await Promise.all(found.map(({ r, unit }) => dbPool().query(
+      `UPDATE "${tableName("Requests")}" SET workplace_group = $1 WHERE request_id = $2 AND workplace_group = ''`,
+      [unit, r.requestId],
+    )));
+  } catch (err) {
+    console.warn("[workplace group] could not fill older claims:", (err as Error).message);
+  }
+  return why;
+}
+
 app.get("/api/reports/travel-requirements", requireAuth, handler(async (req, res) => {
   if (!hasRole(req.session, "admin", "hr", "finance")) {
     res.status(403).json({ error: "Only Administration, HR and Finance can use this filter." });
@@ -390,10 +494,7 @@ app.get("/api/reports/travel-requirements", requireAuth, handler(async (req, res
     return;
   }
   try {
-    if (!travelCache || Date.now() - travelCache.at > 10 * 60_000) {
-      travelCache = { at: Date.now(), people: await listDirectoryPeople(token) };
-    }
-    res.json({ people: travelCache.people });
+    res.json({ people: await directoryPeople(token) });
   } catch (err) {
     const e = err as TenMSVerifyError;
     res.status(e.status || 502).json({ error: e.message });
@@ -475,6 +576,7 @@ app.get("/api/requests", requireAuth, handler(async (req, res) => {
   const me = req.session.employeeId;
   const myEmail = req.session.email.toLowerCase();
   const visible = all.filter((r) => canView(req.session, r));
+  await fillBusinessUnits(visible, String(req.headers["x-tenms-token"] || ""), req.session);
   const scope = String(req.query.scope || "all");
 
   // A team-child record's employeeId is the teammate it's paying, but it is
@@ -599,6 +701,7 @@ app.get("/api/requests/:id", requireAuth, handler(async (req, res) => {
     res.status(403).json({ error: "You do not have access to this request." });
     return;
   }
+  await fillBusinessUnits([record], String(req.headers["x-tenms-token"] || ""), req.session);
   const approvalRow = tabs.Approvals.find((a) => a.request_id === record.requestId);
 
   // A team claim's linked children carry the rest of the trip's cost — the
@@ -868,6 +971,7 @@ async function withTeamContacts(draft: RequestDraft, token: string): Promise<Req
         bkashOnProfile: !!looked.bkashNumber,
         supervisorEmail: supervisorEmail || m.supervisorEmail || "",
         supervisorId: supervisorId || m.supervisorId || "",
+        businessUnit: found?.businessUnit || "",
       };
     } catch (err) {
       console.warn(`[mail] could not look up team member ${m.employeeId}:`, (err as Error).message);
@@ -1074,6 +1178,7 @@ function buildRecord(
     companyAmountsBy: base.companyAmountsBy ?? "",
     companyAmountsAt: base.companyAmountsAt ?? "",
     linkedTo: base.linkedTo ?? "",
+    businessUnit: base.businessUnit ?? session.businessUnit ?? "",
   };
 }
 
@@ -1226,6 +1331,8 @@ function childFromMain(main: RequestRecord, member: TeamMember, amount: number, 
     department: member.department,
     designation: member.designation,
     bkashNumber: member.bkashNumber,
+    // Their own company: a teammate from the other workplace group is paid by that unit's Finance.
+    businessUnit: member.businessUnit || main.businessUnit,
     travelType: "individual",
     teamMembers: [],
     teamSize: 1,

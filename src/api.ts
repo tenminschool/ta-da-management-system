@@ -371,11 +371,15 @@ export const api = {
       headers: { "X-TenMS-Token": (await auth.getAccessToken().catch(() => "")) || "" },
     }),
 
-  requests: (scope: string) =>
+  // The 10MS token lets the server fill in the business unit on claims saved before it was recorded.
+  requests: async (scope: string) =>
     call<{ requests: RequestListItem[]; summary: Summary; inbox: number; desk: DeskSummary }>(
       `/requests?scope=${scope}`,
+      { headers: { "X-TenMS-Token": (await auth.getAccessToken().catch(() => "")) || "" } },
     ),
-  request: (id: string) => call<RequestDetail>(`/requests/${encodeURIComponent(id)}`),
+  request: async (id: string) => call<RequestDetail>(`/requests/${encodeURIComponent(id)}`, {
+    headers: { "X-TenMS-Token": (await auth.getAccessToken().catch(() => "")) || "" },
+  }),
   /** Existing claims that already cover this trip's dates for the person (or their teammates). */
   dateCheck: (draft: RequestDraft, excludeId = "") =>
     post<{ duplicates: { requestId: string; employeeId: string; employeeName: string; date: string; fromDate: string; toDate: string; you: boolean }[] }>(

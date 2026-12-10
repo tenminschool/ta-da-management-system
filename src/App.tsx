@@ -352,7 +352,7 @@ export default function App() {
         <UserMenu
           name={tenmsUser?.name || user.name}
           email={user.email}
-          subtitle={[user.band ? `Band ${user.band}` : "", user.gender].filter(Boolean).join(" · ") || undefined}
+          subtitle={[user.band ? `Band ${user.band}` : "", user.gender, user.businessUnit].filter(Boolean).join(" · ") || undefined}
           details={[user.designation, user.workplace, user.department].filter(Boolean) as string[]}
           picture={user.picture}
           onSignOut={() => void signOut()}
