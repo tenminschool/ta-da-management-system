@@ -526,6 +526,26 @@ export interface RequestRecord {
    * was saved, e.g. "10MS Limited" or "10MS Learning Center Limited". Blank on older claims.
    */
   businessUnit: string;
+  /**
+   * On a team claim: each time one teammate's share was sent back and corrected by whoever filed
+   * it — only that share changes, so this is the record of what changed and why. Empty otherwise.
+   */
+  shareCorrections: ShareCorrection[];
+}
+
+export interface ShareCorrection {
+  /** When it was resubmitted (ISO). */
+  at: string;
+  /** Who corrected it: the person who filed the team claim. */
+  by: string;
+  /** The teammate whose share it is, and that share's claim number. */
+  name: string;
+  requestId: string;
+  /** Payable before and after the correction. */
+  from: number;
+  to: number;
+  /** The remark the share was sent back with. */
+  reason: string;
 }
 
 /** One request = one row in the Approvals tab, with a column group per desk. */

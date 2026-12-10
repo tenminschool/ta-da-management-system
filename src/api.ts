@@ -158,6 +158,8 @@ export interface RequestDetail {
   approval: ApprovalRow | null;
   canAct: boolean;
   canEdit: boolean;
+  /** A teammate's share sent back for correction, and the viewer filed the team claim. */
+  canCorrectShare?: boolean;
   advanceStep: AdvanceStep | null;
   linkedRequests: LinkedRequest[];
 }
@@ -393,6 +395,13 @@ export const api = {
     call<{ request: RequestRecord; computation: Computation; mail?: MailBatch }>("/requests", {
       method: "POST",
       body: JSON.stringify({ draft, submit }),
+      headers: { "X-TenMS-Token": (await auth.getAccessToken().catch(() => "")) || "" },
+    }),
+  /** Whoever filed a team claim resubmits one teammate's share that was sent back. */
+  correctShare: async (id: string, draft: RequestDraft) =>
+    call<{ request: RequestRecord; computation: Computation; mail?: MailBatch }>(`/requests/${encodeURIComponent(id)}/correct-share`, {
+      method: "PUT",
+      body: JSON.stringify({ draft }),
       headers: { "X-TenMS-Token": (await auth.getAccessToken().catch(() => "")) || "" },
     }),
   update: async (id: string, draft: RequestDraft, submit: boolean) =>

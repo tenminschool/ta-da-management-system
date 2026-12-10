@@ -532,10 +532,12 @@ app.post("/api/uploads/session", requireAuth, handler(async (req, res) => {
  * a team member on; approvers additionally see everything at their desk, and
  * Admin/Finance/HR see the whole pipeline for reporting.
  */
-function canView(session: Session, req: RequestRecord): boolean {
+function canView(session: Session, req: RequestRecord, filedBy = ""): boolean {
   if (req.employeeId === session.employeeId) return true;
   // A draft has not been sent to anyone yet: only the person writing it sees it.
   if (req.status === "draft") return false;
+  // Whoever filed a team claim sees each teammate's share of it: they correct one sent back.
+  if (req.linkedTo && filedBy && filedBy === session.employeeId) return true;
   if (req.teamMembers.some((m) => m.employeeId === session.employeeId)) return true;
   if (hasRole(session, "admin", "finance", "hr")) return true;
   // Line-manager access is decided by the request's ManagerID — which came from
@@ -575,7 +577,8 @@ app.get("/api/requests", requireAuth, handler(async (req, res) => {
   const all = tabs.Requests.map(toRequest);
   const me = req.session.employeeId;
   const myEmail = req.session.email.toLowerCase();
-  const visible = all.filter((r) => canView(req.session, r));
+  const filerOf = new Map(all.filter((r) => !r.linkedTo).map((r) => [r.requestId, r.employeeId]));
+  const visible = all.filter((r) => canView(req.session, r, filerOf.get(r.linkedTo) || ""));
   await fillBusinessUnits(visible, String(req.headers["x-tenms-token"] || ""), req.session);
   const scope = String(req.query.scope || "all");
 
@@ -697,7 +700,8 @@ app.get("/api/requests/:id", requireAuth, handler(async (req, res) => {
     return;
   }
   const record = toRequest(row);
-  if (!canView(req.session, record)) {
+  const filedBy = record.linkedTo ? tabs.Requests.find((r) => r.request_id === record.linkedTo)?.employee_id || "" : "";
+  if (!canView(req.session, record, filedBy)) {
     res.status(403).json({ error: "You do not have access to this request." });
     return;
   }
@@ -781,6 +785,8 @@ app.get("/api/requests/:id", requireAuth, handler(async (req, res) => {
     approval: approvalRow ? toApprovalRow(approvalRow) : null,
     canAct: canActOn(req.session, record),
     canEdit: record.employeeId === req.session.employeeId && !record.linkedTo && ["draft", "returned"].includes(record.status),
+    // A teammate's share sent back for correction is corrected by whoever filed the team claim.
+    canCorrectShare: !!record.linkedTo && record.status === "returned" && filedBy === req.session.employeeId,
     advanceStep: await advanceStepFor(req.session, record),
     linkedRequests,
   });
@@ -882,7 +888,8 @@ export async function duplicateDateClaims(draft: RequestDraft, selfId: string, e
   const found: DuplicateClaim[] = [];
   const seen = new Set<string>();
   for (const r of all) {
-    if (r.requestId === excludeId || ["draft", "rejected"].includes(r.status)) continue;
+    // The claim itself, and its own teammates' shares, never clash with it.
+    if ((excludeId && (r.requestId === excludeId || r.linkedTo === excludeId)) || ["draft", "rejected"].includes(r.status)) continue;
     const rFrom = r.fromDate;
     const rTo = r.scope === "outside" ? (r.toDate || rFrom) : rFrom;
     if (!rFrom || rFrom > to || from > rTo) continue;
@@ -1179,6 +1186,7 @@ function buildRecord(
     companyAmountsAt: base.companyAmountsAt ?? "",
     linkedTo: base.linkedTo ?? "",
     businessUnit: base.businessUnit ?? session.businessUnit ?? "",
+    shareCorrections: base.shareCorrections ?? [],
   };
 }
 
@@ -1351,6 +1359,8 @@ function childFromMain(main: RequestRecord, member: TeamMember, amount: number, 
     submittedAt: now,
     completedAt: "",
     linkedTo: main.requestId,
+    // The record of corrected shares lives on the team claim only.
+    shareCorrections: [],
     paymentMode: "", transactionId: "", paymentDate: "", paidAmount: 0, paidBy: "",
     paymentAck: "", paymentAckAt: "", paymentAckNote: "",
     approvedAmount: 0, approvedAmountBy: "", approvedAmountAt: "", approvedAmountNote: "",
@@ -1563,6 +1573,92 @@ app.put("/api/requests/:id", requireAuth, handler(async (req, res) => {
   res.json({ request: updated, computation, mail });
 }));
 
+/**
+ * Whoever filed a team claim corrects one teammate's share that was sent back, and resubmits just
+ * that share. The corrected team details are split the same way as at submission, and only this
+ * teammate's part is taken: the main claim's amounts and every other teammate's share stay as
+ * they are. The share goes back to the teammate's own supervisor.
+ */
+app.put("/api/requests/:id/correct-share", requireAuth, handler(async (req, res) => {
+  const rows = await readTab("Requests");
+  const row = rows.find((r) => r.request_id === req.params.id);
+  if (!row) {
+    res.status(404).json({ error: "Request not found." });
+    return;
+  }
+  const share = toRequest(row);
+  const mainRow = share.linkedTo ? rows.find((r) => r.request_id === share.linkedTo) : undefined;
+  if (!share.linkedTo || !mainRow) {
+    res.status(400).json({ error: "This is not a teammate's share of a team claim." });
+    return;
+  }
+  const main = toRequest(mainRow);
+  if (main.employeeId !== req.session.employeeId) {
+    res.status(403).json({ error: `Only ${main.employeeName}, who filed team claim ${main.requestId}, can correct this share.` });
+    return;
+  }
+  if (share.status !== "returned") {
+    res.status(400).json({ error: "This share has not been sent back for correction." });
+    return;
+  }
+
+  const policy = await loadPolicy();
+  const token = String(req.headers["x-tenms-token"] || "");
+  const draft = await withTeamContacts(normaliseDraft({ ...req.body?.draft, requestId: main.requestId }), token);
+  draft.bkashNumber = req.session.accountNumber || "";
+  const index = draft.travelType === "team" ? draft.teamMembers.findIndex((m) => m.employeeId === share.employeeId) : -1;
+  if (index < 0) {
+    res.status(400).json({ error: `${share.employeeName} has to stay on the team to correct their share. To drop them, reject this share instead.` });
+    return;
+  }
+  const session = await currentSession(req.session);
+  const computation = computeRequest(policy, draft, session);
+  if (computation.errors.length) {
+    res.status(400).json({ error: computation.errors[0], computation });
+    return;
+  }
+
+  const now = nowISO();
+  const built = buildRecord(draft, computation, session, policy, { ...main });
+  const split = splitTeamClaim(built, policy);
+  const member = built.teamMembers[index];
+  const amount = split?.shares[index + 1]?.amount ?? 0;
+  const corrected: RequestRecord = {
+    ...childFromMain(split ? split.main : built, member, amount, share.requestId, now),
+    createdAt: share.createdAt,
+  };
+  await updateRow("Requests", row._row, fromRequest(corrected));
+  // The remark the share was sent back with, from its approval trail.
+  const approvals = await readTab("Approvals");
+  const trail = approvals.find((a) => a.request_id === share.requestId);
+  const reason = trail
+    ? ["finance", "admin", "manager", "payment"]
+      .map((k) => (/returned|documents/i.test(String(trail[`${k}_status`] || "")) ? String(trail[`${k}_remarks`] || "") : ""))
+      .find(Boolean) || ""
+    : "";
+  // The team claim keeps this teammate's corrected details, so a later correction starts from them,
+  // and a record of the correction: only this share changed, everyone else's stayed as it was.
+  const mainUpdated: RequestRecord = {
+    ...main,
+    teamMembers: main.teamMembers.map((m) => (m.employeeId === member.employeeId ? { ...m, ...member } : m)),
+    shareCorrections: [
+      ...main.shareCorrections,
+      { at: now, by: req.session.name, name: share.employeeName, requestId: share.requestId, from: share.finalPayable, to: corrected.finalPayable, reason },
+    ],
+    updatedAt: now,
+  };
+  await updateRow("Requests", mainRow._row, fromRequest(mainUpdated));
+
+  await upsertApproval(
+    corrected.requestId,
+    corrected.employeeName,
+    [{ group: "Manager", status: "Pending", by: "", remarks: "" }],
+    { currentStage: "manager_review", lastAction: `Corrected and resubmitted by ${req.session.name} (team claim ${main.requestId})` },
+  );
+  const mail = await planClaimMail(corrected, { kind: "submitted", resubmit: true }, appLink(req), token);
+  res.json({ request: corrected, computation, mail });
+}));
+
 async function onSubmitted(
   record: RequestRecord,
   session: Session,
@@ -1610,10 +1706,11 @@ app.post("/api/requests/:id/action", requireAuth, handler(async (req, res) => {
     res.status(400).json({ error: "Unknown action." });
     return;
   }
-  // A teammate's share cannot be sent back for correction — nobody can edit it. It is
-  // approved or rejected; changes are made on the team claim by whoever filed it.
-  if (record.linkedTo && (action === "return" || action === "request_docs")) {
-    res.status(400).json({ error: `This is a teammate's share of ${record.linkedTo}, so it cannot be returned. Approve or reject it, and ask the person who filed the team claim to correct it.` });
+  // A teammate's share can be sent back on its own: the rest of the team claim carries on, and
+  // whoever filed the team claim corrects this share and resubmits it (see /correct-share).
+  const filerRow = record.linkedTo ? rows.find((r) => r.request_id === record.linkedTo) : undefined;
+  if (record.linkedTo && !filerRow && (action === "return" || action === "request_docs")) {
+    res.status(400).json({ error: `The team claim ${record.linkedTo} this share belongs to could not be found, so nobody could correct it. Approve or reject it instead.` });
     return;
   }
   // Payment is a Finance stage too, so a second Finance user could otherwise
@@ -1734,7 +1831,8 @@ app.post("/api/requests/:id/action", requireAuth, handler(async (req, res) => {
     stage,
     by: req.session.name,
     remarks,
-  }, appLink(req), String(req.headers["x-tenms-token"] || ""));
+  }, appLink(req), String(req.headers["x-tenms-token"] || ""),
+  filerRow ? { email: filerRow.username || "", name: filerRow.name || "" } : undefined);
 
   res.json({ request: updated, mail });
 }));

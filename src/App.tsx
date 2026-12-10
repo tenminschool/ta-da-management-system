@@ -6,6 +6,7 @@ import {
 import { useTenMSAuth } from "@tenminuteschool/auth-admin-react";
 import { api, clearToken, getToken, setToken, setUnauthorizedHandler } from "./api.js";
 import { HOST_OWNS_SESSION } from "./lib/embed.js";
+import { clearSticky } from "./lib/sticky.js";
 import type { Policy, RequestDraft, SessionUser, StatusGroup } from "../shared/types.js";
 import Login from "./components/Login.js";
 import Dashboard from "./components/Dashboard.js";
@@ -27,7 +28,7 @@ import { Spinner, UserMenu } from "./components/ui.js";
 type Workspace = "self" | "desk";
 
 type View =
-  | { name: "new"; editing?: { draft: RequestDraft; requestId: string } }
+  | { name: "new"; editing?: { draft: RequestDraft; requestId: string; correctShare?: { requestId: string; name: string } } }
   | { name: "detail"; requestId: string; ack?: boolean }
   // `name` is a plain string on the catch-all, so the group has to live there
   // too — TypeScript cannot discriminate a union on a non-literal.
@@ -247,6 +248,41 @@ export default function App() {
 
   // A dashboard card arrives as "my-requests:returned" — the list it opens is
   // the same one the sidebar opens, just narrowed to that card.
+  // Every screen change is a step in the browser's history, so the browser's or phone's Back (and
+  // the ← on a claim) returns to exactly the screen before — the same tab, with its filters.
+  const restoringHistory = useRef(false);
+  const historyIndex = useRef(0);
+  useEffect(() => {
+    if (!user) return;
+    // A payment-confirmation link's "ack" is acted on once, never replayed from history.
+    const shown = view.name === "detail" ? { name: "detail", requestId: (view as { requestId: string }).requestId } : view;
+    if (restoringHistory.current) {
+      restoringHistory.current = false;
+      return;
+    }
+    const current = window.history.state as { tada?: boolean; view?: unknown; workspace?: string; index?: number } | null;
+    if (!current?.tada) {
+      historyIndex.current = 0;
+      window.history.replaceState({ tada: true, view: shown, workspace, index: 0 }, "");
+      return;
+    }
+    if (JSON.stringify(current.view) === JSON.stringify(shown) && current.workspace === workspace) return;
+    historyIndex.current = (current.index ?? historyIndex.current) + 1;
+    window.history.pushState({ tada: true, view: shown, workspace, index: historyIndex.current }, "");
+  }, [view, workspace, user]);
+  useEffect(() => {
+    const onPop = (e: PopStateEvent) => {
+      const st = e.state as { tada?: boolean; view?: View; workspace?: Workspace; index?: number } | null;
+      if (!st?.tada || !st.view) return;
+      restoringHistory.current = true;
+      historyIndex.current = st.index ?? 0;
+      if (st.workspace) setWorkspace(st.workspace);
+      setView(st.view);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
   const go = (name: string) => {
     const [view, group] = name.split(":");
     setView(group ? { name: view, group: group as StatusGroup } : { name: view });
@@ -260,6 +296,7 @@ export default function App() {
   };
 
   async function signOut() {
+    clearSticky();
     clearToken();
     try {
       await auth.logout();
@@ -425,7 +462,7 @@ export default function App() {
             <NewRequest
               user={user}
               policy={policy}
-              editing={(view as { editing?: { draft: RequestDraft; requestId: string } }).editing}
+              editing={(view as { editing?: { draft: RequestDraft; requestId: string; correctShare?: { requestId: string; name: string } } }).editing}
               onDone={(requestId) => { refresh(); setBackTo({ name: "my-requests" }); setView({ name: "detail", requestId }); }}
               onCancel={() => setView({ name: "dashboard" })}
             />
@@ -513,10 +550,14 @@ export default function App() {
               autoAck={!!(view as { ack?: boolean }).ack}
               user={user}
               policy={policy}
-              onBack={() => setView(backTo ?? { name: workspace === "self" ? "dashboard" : deskHome })}
-              onEdit={(draft, requestId) => {
+              onBack={() => {
+                // Back to the screen this claim was opened from, filters and all.
+                if (historyIndex.current > 0) window.history.back();
+                else setView(backTo ?? { name: workspace === "self" ? "dashboard" : deskHome });
+              }}
+              onEdit={(draft, requestId, correctShare) => {
                 setWorkspace("self");
-                setView({ name: "new", editing: { draft, requestId } });
+                setView({ name: "new", editing: { draft, requestId, correctShare } });
               }}
               onChanged={() => {
                 refresh();

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft, Banknote, Check, CircleDot, Clock, ExternalLink, FileText, HandCoins,
-  Link as LinkIcon, Pencil, RotateCcw, X,
+  Link as LinkIcon, Loader2, Pencil, RotateCcw, X,
 } from "lucide-react";
 import { api, type RequestDetail as Detail } from "../api.js";
 import type { ApprovalRow, Policy, RequestDraft, SessionUser, Status } from "../../shared/types.js";
@@ -21,13 +21,14 @@ export default function RequestDetail({
   user: SessionUser;
   policy: Policy;
   onBack: () => void;
-  onEdit: (draft: RequestDraft, requestId: string) => void;
+  onEdit: (draft: RequestDraft, requestId: string, correctShare?: { requestId: string; name: string }) => void;
   onChanged: () => void;
 }) {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [action, setAction] = useState<"approve" | "reject" | "return" | "request_docs" | null>(null);
+  const [opening, setOpening] = useState(false);
   const [paying, setPaying] = useState(false);
   const [advanceAction, setAdvanceAction] = useState<"approve" | "settle" | "reject" | null>(null);
   const [acking, setAcking] = useState(false);
@@ -84,6 +85,8 @@ export default function RequestDetail({
   const team = detail.team;
   const b = team?.parent ?? r;
   const ownClaim = team?.claims.find((c) => c.employeeId === user.employeeId);
+  // Shares of this team claim that were sent back and corrected — kept on the team claim itself.
+  const corrections = (r.linkedTo ? team?.parent?.shareCorrections : r.shareCorrections) || [];
   const isTeam = b.travelType === "team" && b.teamMembers.length > 0;
   const ownPerDiem = (mealTaken: boolean) => b.scope === "inside"
     ? insidePerTravellerAmount(policy, b.workingHours, mealTaken)
@@ -142,7 +145,7 @@ export default function RequestDetail({
               )}
             </div>
             <p className="mt-1 text-sm text-slate-500">
-              {r.employeeName} · Band {r.band} · {r.department} ·{" "}
+              {r.employeeName} · {r.employeeId} · Band {r.band} · {r.department} ·{" "}
               {r.submittedAt ? `submitted ${new Date(r.submittedAt).toLocaleString()}` : "Not submitted yet"}
             </p>
           </div>
@@ -151,6 +154,24 @@ export default function RequestDetail({
           {detail.canEdit && (
             <button className="btn-ghost flex-1 sm:flex-none" onClick={() => onEdit(toDraft(r, user.workplace || ""), r.requestId)}>
               <Pencil size={16} /> Edit & resubmit
+            </button>
+          )}
+          {detail.canCorrectShare && r.linkedTo && (
+            <button
+              className="btn-ghost flex-1 sm:flex-none"
+              disabled={opening}
+              onClick={async () => {
+                // The share is corrected on the team claim's own details, which hold every teammate.
+                setOpening(true);
+                try {
+                  const team = await api.request(r.linkedTo);
+                  onEdit(toDraft(team.request, user.workplace || ""), team.request.requestId, { requestId: r.requestId, name: r.employeeName });
+                } finally {
+                  setOpening(false);
+                }
+              }}
+            >
+              {opening ? <Loader2 size={16} className="animate-spin" /> : <Pencil size={16} />} Correct this share
             </button>
           )}
           {detail.canAct && ["payment_processing", "payment_disputed"].includes(r.status) && (
@@ -568,12 +589,12 @@ export default function RequestDetail({
                   <span className="mb-1 block text-slate-600">{perDiemBreakdownLabel}</span>
                   <div className="space-y-1 border-l-2 border-slate-100 pl-3">
                     <div className="flex justify-between gap-3 text-xs">
-                      <span className="text-slate-500">{b.employeeName}{b.employeeId === user.employeeId ? " (you)" : ""}</span>
+                      <span className="text-slate-500">{b.employeeName}{b.employeeId ? ` · ${b.employeeId}` : ""}{b.employeeId === user.employeeId ? " (you)" : ""}</span>
                       <span className="text-slate-700"><Money value={requesterPerDiem} currency={currency} /></span>
                     </div>
                     {b.teamMembers.map((m, i) => (
                       <div key={m.employeeId || i} className="flex justify-between gap-3 text-xs">
-                        <span className="text-slate-500">{m.name || `Team member ${i + 1}`}{m.employeeId && m.employeeId === user.employeeId ? " (you)" : ""}</span>
+                        <span className="text-slate-500">{m.name || `Team member ${i + 1}`}{m.employeeId ? ` · ${m.employeeId}` : ""}{m.employeeId && m.employeeId === user.employeeId ? " (you)" : ""}</span>
                         <span className="text-slate-700"><Money value={ownPerDiem(m.officeMealTaken)} currency={currency} /></span>
                       </div>
                     ))}
@@ -649,7 +670,10 @@ export default function RequestDetail({
                           className={`flex items-center justify-between gap-3 text-xs ${mine ? "-mx-2 rounded-lg bg-emerald-50 px-2 py-1.5 ring-1 ring-emerald-200" : ""}`}
                         >
                           <span className={`min-w-0 truncate ${mine ? "font-semibold text-emerald-800" : "text-slate-500"}`}>
-                            {c.employeeName}{mine ? " (you)" : ""} <span className="text-slate-400">· {c.requestId}</span>
+                            {c.employeeName} <span className="text-slate-400">· {c.employeeId}</span>{mine ? " (you)" : ""} <span className="text-slate-400">· {c.requestId}</span>
+                            {corrections.some((x) => x.requestId === c.requestId) && (
+                              <span className="ml-1.5 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 ring-1 ring-amber-200">CORRECTED</span>
+                            )}
                           </span>
                           <span className="flex shrink-0 items-center gap-2">
                             <StatusBadge status={c.status as Status} />
@@ -660,6 +684,22 @@ export default function RequestDetail({
                       );
                     })}
                   </div>
+                  {corrections.length > 0 && (
+                    <div className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-200">
+                      <p className="font-semibold">Corrected shares</p>
+                      <p className="mt-0.5 text-amber-800">Only the share named was changed; everyone else's stayed as it was.</p>
+                      <ul className="mt-1.5 space-y-1.5">
+                        {corrections.map((x) => (
+                          <li key={`${x.requestId}-${x.at}`}>
+                            <span className="font-semibold">{x.name}{(() => { const id = team?.claims.find((c) => c.requestId === x.requestId)?.employeeId; return id ? ` (${id})` : ""; })()}'s share — {x.requestId}</span>{" "}
+                            corrected by {x.by} on {new Date(x.at).toLocaleDateString()}:{" "}
+                            <Money value={x.from} currency={currency} /> → <span className="font-semibold"><Money value={x.to} currency={currency} /></span>
+                            {x.reason && <span className="block text-amber-800">Sent back because: {x.reason}</span>}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -747,6 +787,7 @@ export default function RequestDetail({
           claimed={r.approvedAmount || r.totalClaim}
           currency={currency}
           requestId={r.requestId}
+          shareFiledBy={r.linkedTo ? detail.group?.members.find((m) => m.isSubmitter)?.employeeName || "the person who filed the team claim" : ""}
           onClose={() => setAction(null)}
           onDone={() => { setAction(null); load(); onChanged(); }}
         />
@@ -901,7 +942,7 @@ function CompanyAmountsCard({
                   {rows.map((row, i) => (
                     <tr key={row.employeeId || i}>
                       <td className="py-2 pr-3 text-slate-700">
-                        {row.name}{row.employeeId === r.employeeId ? " (requester)" : ""}
+                        {row.name}{row.employeeId ? <span className="text-slate-400"> · {row.employeeId}</span> : null}{row.employeeId === r.employeeId ? " (requester)" : ""}
                       </td>
                       <td className="py-2 pr-3">
                         <input
@@ -971,7 +1012,7 @@ function CompanyAmountsCard({
               {baseline.map((row, i) => (
                 <tr key={row.employeeId || i}>
                   <td className="py-2 pr-3 text-slate-700">
-                    {row.name}{row.employeeId === r.employeeId ? " (requester)" : ""}
+                    {row.name}{row.employeeId ? <span className="text-slate-400"> · {row.employeeId}</span> : null}{row.employeeId === r.employeeId ? " (requester)" : ""}
                   </td>
                   <td className="py-2 pr-3 text-slate-800">
                     {row.transport > 0 ? <Money value={row.transport} currency={currency} /> : "—"}
@@ -1005,10 +1046,12 @@ function CompanyAmountsCard({
 }
 
 function ActionModal({
-  action, requestId, onClose, onDone, claimed, currency,
+  action, requestId, onClose, onDone, claimed, currency, shareFiledBy = "",
 }: {
   action: keyof typeof ACTION_TITLE;
   requestId: string;
+  /** Set on a teammate's share: who filed the team claim, since they correct a share sent back. */
+  shareFiledBy?: string;
   onClose: () => void;
   onDone: () => void;
   /** What is payable as it stands, so an approver can pay something else. */
@@ -1066,6 +1109,12 @@ function ActionModal({
         >
           <textarea className="field min-h-24" value={remarks} onChange={(e) => setRemarks(e.target.value)} />
         </Field>
+        {shareFiledBy && (action === "return" || action === "request_docs") && (
+          <Notice
+            tone="info"
+            items={[`Only this share goes back — the rest of the team claim carries on. ${shareFiledBy}, who filed the team claim, corrects it and resubmits it.`]}
+          />
+        )}
         {error && <Notice tone="error" items={[error]} />}
         <div className="flex justify-end gap-2">
           <button className="btn-ghost" onClick={onClose}>Cancel</button>

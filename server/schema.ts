@@ -70,6 +70,7 @@ export const TABS: TabSpec[] = [
       // comes from current_workplace_group and lives here.
       "business_unit",
       "workplace_group",
+      "share_corrections",
     ],
   },
 
