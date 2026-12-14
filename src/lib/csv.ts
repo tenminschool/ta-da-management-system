@@ -38,6 +38,7 @@ const COLUMNS: [string, (r: RequestRecord) => unknown][] = [
   ["Destination type", (r) => r.destinationType],
   ["Destination", (r) => r.destination],
   ["Purpose", (r) => r.purpose],
+  ["Purpose of visit", (r) => r.visitPurpose || ""],
   ["From", (r) => r.fromDate],
   ["To", (r) => r.toDate],
   ["Trip days", (r) => r.tripDays],

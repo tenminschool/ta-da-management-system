@@ -27,7 +27,8 @@ export default function NewRequest({
 }: {
   user: SessionUser;
   policy: Policy;
-  editing?: { draft: RequestDraft; requestId: string; correctShare?: { requestId: string; name: string } } | null;
+  /** correctionFrom: the claim was sent back for correction (the day its travel ended): the filing window does not apply. */
+  editing?: { draft: RequestDraft; requestId: string; correctShare?: { requestId: string; name: string }; correctionFrom?: string } | null;
   onDone: (requestId: string) => void;
   onCancel: () => void;
 }) {
@@ -78,8 +79,8 @@ export default function NewRequest({
     [user, myVehicle],
   );
   const computation = useMemo(
-    () => computeRequest(policy, draft, effectiveUser),
-    [policy, draft, effectiveUser],
+    () => computeRequest(policy, draft, effectiveUser, { correctionFrom: editing?.correctionFrom }),
+    [policy, draft, effectiveUser, editing?.correctionFrom],
   );
   const modes = useMemo(
     () => eligibleModes(policy, {
@@ -231,6 +232,7 @@ export default function NewRequest({
               user={user}
               policy={policy}
               computation={computation}
+              correctionFrom={editing?.correctionFrom}
             />
           )}
           {step === 1 && (
@@ -341,9 +343,11 @@ function HomeStart({ user }: { user: SessionUser }) {
 }
 
 function StepTravelType({
-  draft, set, insideCities, user, policy, computation,
+  draft, set, insideCities, user, policy, computation, correctionFrom = "",
 }: {
   draft: RequestDraft;
+  /** Set when the claim was sent back for correction (the day its travel ended): no filing window then. */
+  correctionFrom?: string;
   set: (p: Partial<RequestDraft>) => void;
   insideCities: string[];
   user: SessionUser;
@@ -406,9 +410,12 @@ function StepTravelType({
   // claimUnlockFrom (Configuration's own tool) opens the window from a date
   // onward; claimUnlockExact (an approved "Contact HR" request) only ever
   // covers the one trip that was actually asked about.
-  const claimWindowUnlocked = !!user.claimUnlockFrom || !!user.claimUnlockExact;
-  const earliestClaimableDate = user.claimUnlockFrom || user.claimUnlockExact || addDays(todayISO(), -claimWindowDays);
-  const unlockHint = user.claimUnlockFrom
+  // A claim sent back for correction is not held to the window again (from its own travel date on).
+  const claimWindowUnlocked = !!user.claimUnlockFrom || !!user.claimUnlockExact || !!correctionFrom;
+  const earliestClaimableDate = [user.claimUnlockFrom, user.claimUnlockExact, correctionFrom].filter(Boolean).sort()[0] || addDays(todayISO(), -claimWindowDays);
+  const unlockHint = correctionFrom
+    ? `This claim was sent back for correction, so the ${claimWindowDays}-day filing window does not apply. No need to ask HR.`
+    : user.claimUnlockFrom
     ? `Administration has unlocked late filing for you back to ${fmtDate(user.claimUnlockFrom)}.`
     : user.claimUnlockExact
       ? `Administration has unlocked exactly ${fmtDate(user.claimUnlockExact)} for you — no other older date.`
@@ -531,7 +538,7 @@ function StepTravelType({
                 const stillOffered = policy.destinationTypes.some(
                   (d) => d.value === draft.destinationType && (!d.cities.length || d.cities.includes(city)),
                 );
-                set(stillOffered ? { city } : { city, destinationType: "", destination: "", purpose: "" });
+                set(stillOffered ? { city } : { city, destinationType: "", destination: "", purpose: "", visitPurpose: "" });
               }}
             >
               <option value="">Select a city</option>
@@ -584,7 +591,7 @@ function StepTravelType({
                   value={draft.destinationType}
                   // Both follow-ups are cleared on a change of mind, so a name
                   // typed for a University cannot survive into an Other Office.
-                  onChange={(e) => set({ destinationType: e.target.value, destination: "", purpose: "" })}
+                  onChange={(e) => set({ destinationType: e.target.value, destination: "", purpose: "", visitPurpose: "" })}
                 >
                   <option value="">Select a destination</option>
                   {destinationOptions.map((d) => (
@@ -615,6 +622,7 @@ function StepTravelType({
               )}
 
               {destinationNeeds === "office" && (
+                <>
                 <Field label="Office name" required>
                   <select className="field" value={draft.purpose} onChange={(e) => set({ purpose: e.target.value })}>
                     <option value="">Select an office</option>
@@ -626,6 +634,15 @@ function StepTravelType({
                     })}
                   </select>
                 </Field>
+                <Field label="Purpose of visit" required>
+                  <input
+                    className="field"
+                    value={draft.visitPurpose || ""}
+                    onChange={(e) => set({ visitPurpose: e.target.value })}
+                    placeholder="Meeting, training, event support…"
+                  />
+                </Field>
+                </>
               )}
 
               {destinationNeeds === "purpose" && (

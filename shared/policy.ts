@@ -412,7 +412,14 @@ export function insidePerTravellerAmount(policy: Policy, hours: number, officeMe
   return 0;
 }
 
-export function computeRequest(policy: Policy, rawDraft: RequestDraft, user: SessionUser): Computation {
+/**
+ * `correctionFrom`: the claim is being resubmitted after it was sent back for correction, and this is
+ * the day its travel ended. The filing window does not apply to a correction (it was filed on time
+ * before it came back), as long as the date is not moved earlier than that day.
+ */
+export interface ComputeOptions { correctionFrom?: string }
+
+export function computeRequest(policy: Policy, rawDraft: RequestDraft, user: SessionUser, opts: ComputeOptions = {}): Computation {
   // Every claim is a reimbursement, outside city included: no company arrangement and no advance,
   // whatever an older draft or a hand-made request says.
   // The claimant's bKash number is always the one on their employee profile; it is never typed in.
@@ -755,7 +762,10 @@ export function computeRequest(policy: Policy, rawDraft: RequestDraft, user: Ses
   const endedOn = draft.scope === "outside" ? draft.toDate || draft.fromDate : draft.fromDate;
   const daysSince = endedOn ? daysBetween(endedOn, todayISO()) : 0;
   // The filing window is an inside-city rule; an outside-city claim is only blocked for future dates.
-  if (draft.scope === "inside" && windowDays > 0 && daysSince > windowDays) {
+  const correction = !!opts.correctionFrom && !!endedOn && endedOn >= opts.correctionFrom;
+  if (draft.scope === "inside" && windowDays > 0 && daysSince > windowDays && correction) {
+    notes.push(`Sent back for correction, so the ${windowDays}-day filing window does not apply.`);
+  } else if (draft.scope === "inside" && windowDays > 0 && daysSince > windowDays) {
     const unlockedFrom = user.claimUnlockFrom || "";
     const unlockedExact = user.claimUnlockExact || "";
     // Two ways in: an administrator can open the window back to a specific
@@ -788,6 +798,8 @@ export function computeRequest(policy: Policy, rawDraft: RequestDraft, user: Ses
     else if (chosen.needs === "name" && !draft.destination) {
       errors.push(`${chosen.label} name is required.`);
     }
+    // A visit to one of our offices names the office (in purpose) and says why they went.
+    if (chosen?.needs === "office" && !String(draft.visitPurpose || "").trim()) errors.push("Purpose of visit is required.");
     if (cityZone(policy, draft.city) === "Outside") errors.push(`${draft.city} is not an inside-city location.`);
     if (!draft.startTime || !draft.endTime) errors.push("Start and end time are required to calculate Per-Diem.");
     // Hours at one of our own offices are checked against the attendance
@@ -1174,6 +1186,7 @@ export function emptyDraft(scope: Scope = "inside"): RequestDraft & { carSpecial
     // same day when the trip started today.
     toDate: scope === "outside" ? "" : today,
     purpose: "",
+    visitPurpose: "",
     destinationType: "",
     tripDirection: "one_way",
     route: "",

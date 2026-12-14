@@ -924,7 +924,7 @@ app.post("/api/requests/preview", requireAuth, handler(async (req, res) => {
   const [policy, session] = await Promise.all([loadPolicy(), currentSession(req.session)]);
   const draft = normaliseDraft(req.body?.draft);
   res.json({
-    computation: computeRequest(policy, draft, session),
+    computation: computeRequest(policy, draft, session, { correctionFrom: String(req.body?.correctionFrom || "") || undefined }),
     modes: eligibleModes(policy, {
       band: req.session.band,
       gender: req.session.gender,
@@ -988,6 +988,11 @@ async function withTeamContacts(draft: RequestDraft, token: string): Promise<Req
   return { ...draft, teamMembers };
 }
 
+/** The day a claim's travel ended: the travel date inside city, the return date outside. */
+function endedOn(r: { scope: string; fromDate: string; toDate: string }): string {
+  return r.scope === "outside" ? r.toDate || r.fromDate : r.fromDate;
+}
+
 function normaliseDraft(raw: unknown): RequestDraft {
   const d = (raw ?? {}) as Partial<RequestDraft>;
   const n = (v: unknown) => {
@@ -1013,6 +1018,7 @@ function normaliseDraft(raw: unknown): RequestDraft {
     // making it a same-day trip both hid that and paid one day of per-diem.
     toDate: String(d.toDate || ""),
     purpose: d.purpose || "",
+    visitPurpose: String(d.visitPurpose || "").trim().slice(0, 500),
     destinationType: d.destinationType || "",
     tripDirection: d.tripDirection === "two_way" ? "two_way" : "one_way",
     route: d.route || "",
@@ -1187,6 +1193,7 @@ function buildRecord(
     linkedTo: base.linkedTo ?? "",
     businessUnit: base.businessUnit ?? session.businessUnit ?? "",
     shareCorrections: base.shareCorrections ?? [],
+    visitPurpose: draft.visitPurpose || "",
   };
 }
 
@@ -1533,7 +1540,8 @@ app.put("/api/requests/:id", requireAuth, handler(async (req, res) => {
   // Read once and reused below, same as on create: buildRecord's fuel_rate has
   // to be priced against the same registered vehicle the amount used.
   const session = await currentSession(req.session);
-  const computation = computeRequest(policy, draft, session);
+  // A claim sent back for correction is not held to the filing window again.
+  const computation = computeRequest(policy, draft, session, existing.status === "returned" ? { correctionFrom: endedOn(existing) } : {});
   if (submit && computation.errors.length) {
     res.status(400).json({ error: computation.errors[0], computation });
     return;
@@ -1612,7 +1620,8 @@ app.put("/api/requests/:id/correct-share", requireAuth, handler(async (req, res)
     return;
   }
   const session = await currentSession(req.session);
-  const computation = computeRequest(policy, draft, session);
+  // Correcting a returned share: the filing window does not apply again.
+  const computation = computeRequest(policy, draft, session, { correctionFrom: endedOn(main) });
   if (computation.errors.length) {
     res.status(400).json({ error: computation.errors[0], computation });
     return;

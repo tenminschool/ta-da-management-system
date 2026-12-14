@@ -264,6 +264,8 @@ export interface RequestDraft {
   fromDate: string;
   toDate: string;
   purpose: string;
+  /** Inside-city visit to one of our offices: why they went (purpose holds the office's name there). */
+  visitPurpose?: string;
   /** Kind of place visited on an inside-city trip — a DestinationType value. */
   destinationType: string;
   /**
@@ -531,6 +533,8 @@ export interface RequestRecord {
    * it — only that share changes, so this is the record of what changed and why. Empty otherwise.
    */
   shareCorrections: ShareCorrection[];
+  /** Inside-city visit to one of our offices: why they went (purpose holds the office's name there). */
+  visitPurpose: string;
 }
 
 export interface ShareCorrection {

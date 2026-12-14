@@ -28,7 +28,7 @@ import { Spinner, UserMenu } from "./components/ui.js";
 type Workspace = "self" | "desk";
 
 type View =
-  | { name: "new"; editing?: { draft: RequestDraft; requestId: string; correctShare?: { requestId: string; name: string } } }
+  | { name: "new"; editing?: { draft: RequestDraft; requestId: string; correctShare?: { requestId: string; name: string }; correctionFrom?: string } }
   | { name: "detail"; requestId: string; ack?: boolean }
   // `name` is a plain string on the catch-all, so the group has to live there
   // too — TypeScript cannot discriminate a union on a non-literal.
@@ -588,9 +588,9 @@ export default function App() {
                 if (historyIndex.current > 0) window.history.back();
                 else setView(backTo ?? { name: workspace === "self" ? "dashboard" : deskHome });
               }}
-              onEdit={(draft, requestId, correctShare) => {
+              onEdit={(draft, requestId, correctShare, correctionFrom) => {
                 setWorkspace("self");
-                setView({ name: "new", editing: { draft, requestId, correctShare } });
+                setView({ name: "new", editing: { draft, requestId, correctShare, correctionFrom } });
               }}
               onChanged={() => {
                 refresh();
