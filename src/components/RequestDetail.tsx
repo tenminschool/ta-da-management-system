@@ -21,7 +21,8 @@ export default function RequestDetail({
   user: SessionUser;
   policy: Policy;
   onBack: () => void;
-  onEdit: (draft: RequestDraft, requestId: string, correctShare?: { requestId: string; name: string }) => void;
+  /** correctionFrom: set when the claim was sent back for correction (the day its travel ended): no filing window then. */
+  onEdit: (draft: RequestDraft, requestId: string, correctShare?: { requestId: string; name: string }, correctionFrom?: string) => void;
   onChanged: () => void;
 }) {
   const [detail, setDetail] = useState<Detail | null>(null);
@@ -158,7 +159,7 @@ export default function RequestDetail({
         </div>
         <div className="flex w-full gap-2 sm:w-auto">
           {detail.canEdit && (
-            <button className="btn-ghost flex-1 sm:flex-none" onClick={() => onEdit(toDraft(r, user.workplace || ""), r.requestId)}>
+            <button className="btn-ghost flex-1 sm:flex-none" onClick={() => onEdit(toDraft(r, user.workplace || ""), r.requestId, undefined, r.status === "returned" ? endedOn(r) : undefined)}>
               <Pencil size={16} /> Edit & resubmit
             </button>
           )}
@@ -171,7 +172,7 @@ export default function RequestDetail({
                 setOpening(true);
                 try {
                   const team = await api.request(r.linkedTo);
-                  onEdit(toDraft(team.request, user.workplace || ""), team.request.requestId, { requestId: r.requestId, name: r.employeeName });
+                  onEdit(toDraft(team.request, user.workplace || ""), team.request.requestId, { requestId: r.requestId, name: r.employeeName }, endedOn(team.request));
                 } finally {
                   setOpening(false);
                 }
@@ -390,6 +391,7 @@ export default function RequestDetail({
                 label={policy.destinationTypes.find((d) => d.value === r.destinationType)?.needs === "office" ? "Office name" : "Purpose"}
                 value={r.purpose}
               />
+              {r.visitPurpose && <Row label="Purpose of visit" value={r.visitPurpose} />}
               <Row label="Dates" value={r.scope === "inside" ? r.fromDate : `${r.fromDate} → ${r.toDate} (${r.tripDays} days)`} />
               <Row label="Claim type" value={{ ta: "TA only", perdiem: "Per-Diem only", both: "TA + Per-Diem" }[r.claimType]} />
               {r.scope === "inside" && r.workingHours > 0 && (
@@ -1289,6 +1291,11 @@ export function AdvanceModal({
   );
 }
 
+/** The day a claim's travel ended: the travel date inside city, the return date outside. */
+function endedOn(r: { scope: string; fromDate: string; toDate: string }): string {
+  return r.scope === "outside" ? r.toDate || r.fromDate : r.fromDate;
+}
+
 /** Rebuilds an editable draft from a stored request, for "Edit & resubmit". */
 function toDraft(r: Detail["request"], workplace = ""): RequestDraft {
   // A claim does not store where the trip began; the first trip's start tells it apart. An
@@ -1310,6 +1317,7 @@ function toDraft(r: Detail["request"], workplace = ""): RequestDraft {
     fromDate: r.fromDate,
     toDate: r.toDate,
     purpose: r.purpose,
+    visitPurpose: r.visitPurpose || "",
     destinationType: r.destinationType,
     tripDirection: r.tripDirection,
     route: r.route,
