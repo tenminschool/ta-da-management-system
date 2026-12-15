@@ -3,7 +3,7 @@ import { Check, Trash2 } from "lucide-react";
 import { api } from "../api.js";
 import { sendMails } from "../lib/mail.js";
 import type { Policy, VehicleRegistration } from "../../shared/types.js";
-import { cfgStr } from "../../shared/policy.js";
+import { cfgStr, personalVehicleRate } from "../../shared/policy.js";
 import { Card, Empty, Field, Modal, Money, Notice, SearchInput, Spinner } from "./ui.js";
 
 /**
@@ -50,10 +50,8 @@ export default function VehicleRegistrations({ policy, canDelete = false }: { po
     }
   }
 
-  const rateFor = (v: VehicleRegistration) => {
-    const fuel = policy.fuelTypes.find((f) => f.value === v.fuelType);
-    return fuel && v.mileageKmPerLitre > 0 ? fuel.pricePerLitre / v.mileageKmPerLitre : 0;
-  };
+  // Every approved bike is paid the same flat Config rate per km.
+  const rateFor = (_v: VehicleRegistration) => personalVehicleRate(policy);
 
   const STATUS_STYLE: Record<string, string> = {
     pending: "bg-amber-50 text-amber-700",
@@ -68,8 +66,8 @@ export default function VehicleRegistrations({ policy, canDelete = false }: { po
       <div>
         <h1 className="text-xl font-bold text-slate-900">Vehicle registrations</h1>
         <p className="mt-1 text-sm text-slate-500">
-          Approve a vehicle before it can be claimed against — reimbursement is priced from its mileage and the
-          current fuel price, not a flat band rate.
+          Approve a vehicle before it can be claimed against — every approved bike is paid the flat
+          per-km rate set on the Config page.
         </p>
       </div>
 

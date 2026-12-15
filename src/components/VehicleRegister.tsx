@@ -183,7 +183,7 @@ export default function VehicleRegisterPage({ policy }: { policy: Policy }) {
       ) : editing || !myVehicle || myVehicle.status === "rejected" ? (
         <Card
           title={myVehicle ? "Update your vehicle" : "Register your vehicle"}
-          subtitle="Reimbursement is worked out from your own vehicle's mileage, once HR or Admin approves it. One registration covers every personal-vehicle claim after that."
+          subtitle="Once HR or Admin approves it, each trip is paid at the flat per-km rate set by Admin. One registration covers every personal-vehicle claim after that."
         >
           {myVehicle?.status === "rejected" && (
             <div className="mb-4">

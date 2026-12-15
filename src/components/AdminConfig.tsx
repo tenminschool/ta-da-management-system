@@ -3,6 +3,7 @@ import { Check, ChevronDown, ChevronUp, FileText, GripVertical, Loader2, Pencil,
 import { api, getToken, type EmployeeLite } from "../api.js";
 import { BUSINESS_UNITS, type InsideCityBlockEntry, type UnlockRequest } from "../../shared/types.js";
 import { sendMails } from "../lib/mail.js";
+import { PERSONAL_VEHICLE_RATE_DEFAULT, PERSONAL_VEHICLE_RATE_KEY } from "../../shared/policy.js";
 import { Card, Notice, Spinner } from "./ui.js";
 
 /**
@@ -510,6 +511,65 @@ function SettleRule({
   );
 }
 
+/** The flat personal-vehicle rate (BDT per km) in the Config tab. A missing row counts as the default. */
+function PersonalVehicleRate({
+  rows, cols, onSaved,
+}: { rows: Record<string, string>[]; cols: string[]; onSaved: (rows: Record<string, string>[]) => void }) {
+  const row = rows.find((r) => r.key === PERSONAL_VEHICLE_RATE_KEY);
+  const current = Number(row?.value) > 0 ? Number(row?.value) : PERSONAL_VEHICLE_RATE_DEFAULT;
+  const [value, setValue] = useState(String(current));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+  const next = Number(value);
+
+  async function save() {
+    if (!(next > 0)) { setError("Enter a rate above 0."); return; }
+    setBusy(true);
+    setError("");
+    setSaved(false);
+    const v = String(next);
+    const updated = row
+      ? rows.map((r) => (r === row ? { ...r, value: v } : r))
+      : [...rows, {
+          key: PERSONAL_VEHICLE_RATE_KEY, value: v,
+          description: "Personal vehicle: BDT paid per km (5 km at 20 = 100). Set on the Config page.",
+          effective_from: new Date().toISOString().slice(0, 10),
+        }];
+    try {
+      await api.saveTab("Config", updated.map((r) => Object.fromEntries(cols.map((c) => [c, r[c] ?? ""]))));
+      onSaved(updated);
+      setSaved(true);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card
+      title="Personal vehicle rate"
+      subtitle="Paid per kilometre for a trip on a personal vehicle. Example: 5 km at 20 BDT/km = 100 BDT. Applies to new claims from now on; claims already submitted keep their amounts."
+    >
+      {error && <div className="mb-3"><Notice tone="error" items={[error]} /></div>}
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          type="number" min={1} step="any" className="field w-32" value={value}
+          onChange={(e) => { setValue(e.target.value); setSaved(false); }}
+          aria-label="BDT per km"
+        />
+        <span className="text-sm text-slate-500">BDT per km</span>
+        <button className="btn-primary" disabled={busy || !(next > 0) || next === current} onClick={() => void save()}>
+          {busy ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Save
+        </button>
+        {saved && <span className="text-xs font-medium text-emerald-700">Saved.</span>}
+      </div>
+      {next > 0 && <p className="mt-2 text-xs text-slate-500">5 km = {Math.round(5 * next * 100) / 100} BDT</p>}
+    </Card>
+  );
+}
+
 /** The uploaded Policy Book PDF (kept in the app's own database, readable only when signed in). */
 type PolicyBookFile = { fileName: string; uploadedBy: string; uploadedAt: string; size: number };
 
@@ -691,6 +751,13 @@ export default function AdminConfig({ canEditPolicy = true }: { canEditPolicy?: 
       <InsideCityBlockManager />
       {canEditPolicy && headers.Config && (
         <SettleRule
+          rows={data.Config || []}
+          cols={headers.Config}
+          onSaved={(next) => setData((d) => ({ ...d, Config: next }))}
+        />
+      )}
+      {canEditPolicy && headers.Config && (
+        <PersonalVehicleRate
           rows={data.Config || []}
           cols={headers.Config}
           onSaved={(next) => setData((d) => ({ ...d, Config: next }))}
