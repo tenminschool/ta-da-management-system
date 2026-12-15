@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import {
-  BadgeCheck, Banknote, CircleDollarSign, Clock, RotateCcw, XCircle,
+  BadgeCheck, Banknote, CalendarClock, CircleDollarSign, Clock, RotateCcw, XCircle,
 } from "lucide-react";
 import { api, type Summary } from "../api.js";
 import { STATUS_GROUPS, type StatusGroup } from "../../shared/types.js";
 import type { RequestRecord, SessionUser } from "../../shared/types.js";
 import { Card, Empty, Money, ProgressBar, Spinner, StatusBadge } from "./ui.js";
 import { shownRequestId } from "../lib/requestId";
+import { paymentDateLabel } from "./PaymentDate.js";
 
 // Labels come from the shared group definitions, so a card can never be named
 // one thing here and filtered as another.
@@ -24,9 +25,11 @@ const CARDS = [
  * raised — approver duties live in the separate Approval Desk workspace.
  */
 export default function Dashboard({
-  user, onOpen, onGoto,
+  user, paymentDate = "", onOpen, onGoto,
 }: {
   user: SessionUser;
+  /** The next payment (disbursement) date Finance has set, YYYY-MM-DD; blank when none is coming up. */
+  paymentDate?: string;
   onOpen: (id: string) => void;
   onGoto: (view: string) => void;
 }) {
@@ -62,10 +65,21 @@ export default function Dashboard({
               {user.businessUnit}
             </span>
           )}
+          {paymentDate && (
+            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200">
+              <CalendarClock size={12} /> Next payment: {paymentDateLabel(paymentDate)}
+            </span>
+          )}
         </div>
         <p className="mt-1 text-sm text-slate-500">
           {[user.designation, user.workplace, user.department].filter(Boolean).join(" · ")}
         </p>
+        {paymentDate && (
+          <p className="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800 ring-1 ring-emerald-100">
+            If your claim is fully approved and is in <b>Payment processing</b>, you will get the money on the
+            disbursement date, <b>{paymentDateLabel(paymentDate)}</b>.
+          </p>
+        )}
       </div>
 
       <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-6">
