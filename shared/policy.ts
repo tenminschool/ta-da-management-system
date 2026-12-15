@@ -187,19 +187,26 @@ export function workingHours(start: string, end: string): number {
   return Math.round((mins / 60) * 100) / 100;
 }
 
+/** Config key for the flat personal-vehicle rate, BDT per km. */
+export const PERSONAL_VEHICLE_RATE_KEY = "PERSONAL_VEHICLE_RATE_PER_KM";
+/** Used when the Config row is missing or blank. */
+export const PERSONAL_VEHICLE_RATE_DEFAULT = 20;
+
+/** The flat BDT per km an administrator sets in Config (20 unless changed): 5 km at 20 = 100. */
+export function personalVehicleRate(policy: Policy): number {
+  const n = cfgNum(policy, PERSONAL_VEHICLE_RATE_KEY, PERSONAL_VEHICLE_RATE_DEFAULT);
+  return n > 0 ? n : PERSONAL_VEHICLE_RATE_DEFAULT;
+}
+
 /**
- * BDT per km for a personal-vehicle claim — the employee's own approved
- * mileage against Administration's current fuel price, not a flat band rate.
- * Null when nothing is approved yet, so a claim can never price against
- * someone else's vehicle or a guess.
+ * BDT per km for a personal-vehicle claim: the flat Config rate. Null until the person has an
+ * approved bike registered, so nobody claims a personal-vehicle trip without one.
  */
 export function personalVehicleRateFor(policy: Policy, user: SessionUser): number | null {
   const v = user.registeredVehicle;
   // Only a bike can be claimed as a personal vehicle — a car registered earlier is not priced.
-  if (!v || v.vehicleType !== "Bike" || !(v.mileageKmPerLitre > 0)) return null;
-  const fuel = policy.fuelTypes.find((f) => f.value === v.fuelType);
-  if (!fuel || !(fuel.pricePerLitre > 0)) return null;
-  return money(fuel.pricePerLitre / v.mileageKmPerLitre);
+  if (!v || v.vehicleType !== "Bike") return null;
+  return personalVehicleRate(policy);
 }
 
 /**

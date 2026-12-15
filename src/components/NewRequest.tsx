@@ -5,7 +5,7 @@ import {
 import { api } from "../api.js";
 import {
   addDays, bankPayoutAllowed, canonicalPlace, cfgNum, cfgStr, computeRequest, eligibleModes, emptyDraft, isWeekend, partyBand,
-  impliedLegs, insidePerTravellerAmount, money, perDiemEndDate, personalVehicleRateFor, teamPayoutSplit, todayISO, type ModeOption,
+  impliedLegs, insidePerTravellerAmount, money, perDiemEndDate, personalVehicleRate, personalVehicleRateFor, teamPayoutSplit, todayISO, type ModeOption,
 } from "../../shared/policy.js";
 import type { Leg, Policy, RequestDraft, RequestRecord, SessionUser, TeamMember, UnlockRequest, VehicleRegistration } from "../../shared/types.js";
 import { Card, ChoiceGrid, Field, Modal, Money, MultiSelect, Notice, SearchInput, Spinner, Toggle } from "./ui.js";
@@ -1544,9 +1544,7 @@ function PersonalVehicleLegModal({
   }
 
   // Approved.
-  const fuel = policy.fuelTypes.find((f) => f.value === myVehicle.fuelType);
-  const rate = fuel && myVehicle.mileageKmPerLitre > 0 ? fuel.pricePerLitre / myVehicle.mileageKmPerLitre : 0;
-  const litres = myVehicle.mileageKmPerLitre > 0 ? km / myVehicle.mileageKmPerLitre : 0;
+  const rate = personalVehicleRate(policy);
   const tripAmount = money(km * rate);
 
   return (
@@ -1569,9 +1567,9 @@ function PersonalVehicleLegModal({
             <input type="number" min={0} className="field" value={km || ""} onChange={(e) => setKm(Number(e.target.value))} />
           </Field>
         </div>
-        {km > 0 && fuel && (
+        {km > 0 && (
           <p className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-600">
-            {km} km ÷ {myVehicle.mileageKmPerLitre} km/l = {litres.toFixed(2)} l of {myVehicle.fuelType} at {fuel.pricePerLitre} {currency}/l ={" "}
+            {km} km × {rate} {currency}/km ={" "}
             <span className="font-semibold text-slate-900"><Money value={tripAmount} currency={currency} /></span>
           </p>
         )}
