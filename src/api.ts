@@ -472,6 +472,8 @@ export const api = {
     call<{ tabs: string[]; headers: Record<string, string[]>; data: Record<string, Record<string, string>[]> }>(
       "/admin/tabs",
     ),
+  setPaymentDate: (date: string) =>
+    call<{ date: string }>("/payment-date", { method: "PUT", body: JSON.stringify({ date }) }),
   saveTab: (tab: string, rows: Record<string, string>[]) =>
     post<{ ok: boolean }>(`/admin/tabs/${encodeURIComponent(tab)}`, { rows }),
 

@@ -9,6 +9,7 @@ import { HOST_OWNS_SESSION } from "./lib/embed.js";
 import { clearSticky } from "./lib/sticky.js";
 import type { Policy, RequestDraft, SessionUser, StatusGroup } from "../shared/types.js";
 import Login from "./components/Login.js";
+import { NextPaymentDateCard, PAYMENT_DATE_KEY, upcomingPaymentDate } from "./components/PaymentDate.js";
 import Dashboard from "./components/Dashboard.js";
 import NewRequest from "./components/NewRequest.js";
 import RequestList from "./components/RequestList.js";
@@ -486,6 +487,7 @@ export default function App() {
           {view.name === "dashboard" && (
             <Dashboard
               user={user}
+              paymentDate={upcomingPaymentDate(policy)}
               onOpen={openDetail}
               onGoto={go}
             />
@@ -543,6 +545,11 @@ export default function App() {
           {view.name === "desk-vehicles" && <VehicleRegistrations policy={policy} canDelete={isAdmin} />}
 
           {view.name === "desk-payments" && (
+            <>
+            <NextPaymentDateCard
+              policy={policy}
+              onSaved={(date) => setPolicy((p) => (p ? { ...p, config: { ...p.config, [PAYMENT_DATE_KEY]: date } } : p))}
+            />
             <RequestList
               scope="desk_payments"
               refreshKey={refreshKey}
@@ -556,6 +563,7 @@ export default function App() {
               subtitle="Claims waiting on Finance — to approve, to pay, and already paid."
               onOpen={openDetail}
             />
+            </>
           )}
 
           {view.name === "desk-reports" && (

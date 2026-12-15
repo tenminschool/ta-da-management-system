@@ -222,6 +222,31 @@ app.get("/api/policy", requireAuth, handler(async (_req, res) => {
 }));
 
 /**
+ * Finance: the next bKash disbursement day, kept as NEXT_PAYMENT_DATE in the Config tab. Everyone's
+ * dashboard shows it, so people with a claim in "payment processing" know when the money comes.
+ * A blank date clears it.
+ */
+app.put("/api/payment-date", requireAuth, handler(async (req, res) => {
+  if (!hasRole(req.session, "finance", "admin")) { res.status(403).json({ error: "Finance access required." }); return; }
+  const date = String(req.body?.date || "").trim();
+  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) { res.status(400).json({ error: "Give the date as YYYY-MM-DD." }); return; }
+  const KEY = "NEXT_PAYMENT_DATE";
+  const record = {
+    key: KEY,
+    value: date,
+    description: `Next payment (disbursement) date, shown on everyone's dashboard. Set by Finance on the Payments page; last set by ${req.session.name}.`,
+    effective_from: todayISO(),
+  };
+  await withLock(async () => {
+    const existing = (await readTab("Config")).find((r) => r.key === KEY);
+    if (existing) await updateRow("Config", existing._row, record);
+    else await appendRow("Config", record);
+  });
+  invalidatePolicy();
+  res.json({ date });
+}));
+
+/**
  * The Policy Book: a PDF an admin uploads in Config, kept in the PolicyBookFile table and readable
  * only by signed-in people. The server hands the bytes to the signed-in user's browser, which draws
  * the pages itself; there is no viewer, toolbar or download button in between.
