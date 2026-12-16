@@ -169,6 +169,23 @@ app.post("/api/auth/tenms", handler(async (req, res) => {
     paymentMethod: bkashNumber ? "bKash" : "",
     accountNumber: bkashNumber,
   };
+  // Band comes from the current HR position as above. Only when band or gender still comes out
+  // blank (a sign-in record without the HR fields, e.g. after an account migration) is the person
+  // looked up in the 10MS directory, matched by exact employee ID, and just the blanks filled in.
+  if (!user.band || !user.gender) {
+    try {
+      const mine = (p: { employeeId: string }) => p.employeeId === employeeId;
+      const entry = (await searchAdmins(accessToken, employeeId, 50)).find(mine)
+        ?? (user.name ? (await searchAdmins(accessToken, user.name, 50)).find(mine) : undefined);
+      if (entry) {
+        if (!user.band) user.band = entry.band.replace(/^band\s*/i, "").trim().toUpperCase();
+        if (!user.gender) user.gender = entry.gender;
+      }
+      if (!user.band || !user.gender) console.warn(`[band] ${employeeId}: band "${user.band}", gender "${user.gender}" still blank after the directory lookup.`);
+    } catch (err) {
+      console.warn(`[band] directory lookup for ${employeeId} failed:`, (err as Error).message);
+    }
+  }
   res.json({
     token: signToken(user),
     user: { ...user, managesOthers: manages },
