@@ -106,6 +106,38 @@ function rolesFor(groups: unknown, permissions: string[] | null): Role[] {
   return ["user", ...roles];
 }
 
+/**
+ * Band and gender for someone whose session has either one blank (a sign-in record without the HR
+ * fields, e.g. after an account migration), from their own 10MS directory entry. Values already
+ * there are never replaced, and nothing is looked up when both are present.
+ *
+ * An entry counts only on an exact employee ID or an exact sign-in email. The email matters: a
+ * record without the HR fields can lack the employee ID too, and `employeeId` is then the login id,
+ * which the directory does not know.
+ */
+async function fillBandAndGender(
+  accessToken: string,
+  who: { employeeId: string; email: string; name: string; band: string; gender: string },
+): Promise<{ band: string; gender: string }> {
+  let { band, gender } = who;
+  const email = who.email.trim().toLowerCase();
+  for (const q of [who.employeeId, email, who.name]) {
+    if (band && gender) break;
+    if (!q) continue;
+    try {
+      for (const p of await searchAdmins(accessToken, q, 50)) {
+        if (p.employeeId !== who.employeeId && !(email && p.email.trim().toLowerCase() === email)) continue;
+        band ||= p.band.replace(/^band\s*/i, "").trim().toUpperCase();
+        gender ||= p.gender;
+      }
+    } catch (err) {
+      console.warn(`[band] directory lookup for ${who.employeeId} failed:`, (err as Error).message);
+    }
+  }
+  if (!band || !gender) console.warn(`[band] ${who.employeeId}: band "${band}", gender "${gender}" still blank after the directory lookup.`);
+  return { band, gender };
+}
+
 app.post("/api/auth/tenms", handler(async (req, res) => {
   const accessToken = String(req.body?.accessToken || "");
 
@@ -169,23 +201,8 @@ app.post("/api/auth/tenms", handler(async (req, res) => {
     paymentMethod: bkashNumber ? "bKash" : "",
     accountNumber: bkashNumber,
   };
-  // Band comes from the current HR position as above. Only when band or gender still comes out
-  // blank (a sign-in record without the HR fields, e.g. after an account migration) is the person
-  // looked up in the 10MS directory, matched by exact employee ID, and just the blanks filled in.
-  if (!user.band || !user.gender) {
-    try {
-      const mine = (p: { employeeId: string }) => p.employeeId === employeeId;
-      const entry = (await searchAdmins(accessToken, employeeId, 50)).find(mine)
-        ?? (user.name ? (await searchAdmins(accessToken, user.name, 50)).find(mine) : undefined);
-      if (entry) {
-        if (!user.band) user.band = entry.band.replace(/^band\s*/i, "").trim().toUpperCase();
-        if (!user.gender) user.gender = entry.gender;
-      }
-      if (!user.band || !user.gender) console.warn(`[band] ${employeeId}: band "${user.band}", gender "${user.gender}" still blank after the directory lookup.`);
-    } catch (err) {
-      console.warn(`[band] directory lookup for ${employeeId} failed:`, (err as Error).message);
-    }
-  }
+  // Band comes from the current HR position as above; only blanks are looked up.
+  Object.assign(user, await fillBandAndGender(accessToken, user));
   res.json({
     token: signToken(user),
     user: { ...user, managesOthers: manages },
@@ -222,14 +239,18 @@ app.get("/api/me", requireAuth, handler(async (req, res) => {
   let businessUnit = current.businessUnit || "";
   if (own && sameAccount) { homeAddress = own.homeAddress; accountNumber = own.bkashNumber; businessUnit = own.businessUnit || businessUnit; }
   const paymentMethod = accountNumber ? "bKash" : "";
+  // A session that was signed with a blank band or gender is filled in here, so it does not stay
+  // blank until the person signs out. Anyone who has both costs no extra call.
+  let { band, gender } = current;
   if (own && sameAccount) {
+    ({ band, gender } = await fillBandAndGender(tenmsToken, current));
     // Roles change only when the permission list was read too; the profile fields always refresh.
     if (permissions) roles = rolesFor(own.groups, permissions);
     const { expiresAt: _e, ...base } = req.session;
-    token = signToken({ ...base, roles, homeAddress, accountNumber, paymentMethod, businessUnit });
+    token = signToken({ ...base, band, gender, roles, homeAddress, accountNumber, paymentMethod, businessUnit });
   }
   const { expiresAt, ...fresh } = current;
-  res.json({ token, user: { ...fresh, roles, homeAddress, accountNumber, paymentMethod, businessUnit, managesOthers: manages } });
+  res.json({ token, user: { ...fresh, band, gender, roles, homeAddress, accountNumber, paymentMethod, businessUnit, managesOthers: manages } });
 }));
 
 // ── Reference data ──────────────────────────────────────────────────────────
