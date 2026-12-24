@@ -14,7 +14,7 @@ import {
   withLock, type Row,
 } from "./db.js";
 import { hasRole, signToken, verifyToken, type Session } from "./auth.js";
-import { addressOf, bandForPosition, bkashOf, fetchOwnGroups, listDirectoryPeople, nameOf, profileWorkplaceGroup, workplaceGroupIn, type DirectoryPerson, fetchPermissions, GROUP_FOR_ROLE, PERMISSION_FOR_ROLE, profileBkash, resolveSupervisor, searchAdmins, TenMSVerifyError, verifyAccessToken } from "./tenms.js";
+import { addressOf, bandForPosition, bkashOf, fetchOwnGroups, listDirectoryPeople, nameOf, profileWorkplaceGroup, workplaceGroupIn, type DirectoryPerson, fetchPermissions, GROUP_FOR_ROLE, PERMISSION_FOR_ROLE, profileBkash, profileHomeAddress, resolveSupervisor, searchAdmins, TenMSVerifyError, verifyAccessToken } from "./tenms.js";
 import { documentFileName, MAX_UPLOAD_BYTES, planUpload, UploadError } from "./uploads.js";
 import { planClaimMail, planUnlockMail, planVehicleMail } from "./mail.js";
 import {
@@ -769,6 +769,22 @@ app.get("/api/requests/:id", requireAuth, handler(async (req, res) => {
     return;
   }
   await fillBusinessUnits([record], String(req.headers["x-tenms-token"] || ""), req.session);
+  // A claim filed before the home address was saved with it: so the approvers still see where "Home"
+  // is, it is read from the filer's own profile (the submitter's, on a teammate's share). Only shown.
+  if (!record.homeAddress && record.legs.some((l) => l.travelFrom === "Home" || l.travelTo === "Home")) {
+    const parentRow = record.linkedTo ? tabs.Requests.find((r) => r.request_id === record.linkedTo) : undefined;
+    const filerId = parentRow?.employee_id || record.employeeId;
+    const filerName = parentRow?.employee_name || record.employeeName;
+    const token = String(req.headers["x-tenms-token"] || "");
+    if (filerId === req.session.employeeId) record.homeAddress = req.session.homeAddress || "";
+    else if (token) {
+      try {
+        record.homeAddress = await profileHomeAddress(token, filerId, filerName);
+      } catch (err) {
+        console.warn(`[home] could not read the home address of ${filerId}:`, (err as Error).message);
+      }
+    }
+  }
   const approvalRow = tabs.Approvals.find((a) => a.request_id === record.requestId);
 
   // A team claim's linked children carry the rest of the trip's cost — the
@@ -1257,6 +1273,11 @@ function buildRecord(
     businessUnit: base.businessUnit ?? session.businessUnit ?? "",
     shareCorrections: base.shareCorrections ?? [],
     visitPurpose: draft.visitPurpose || "",
+    // Where "Home" is, for the reviewers: the filer's own profile address, read fresh when the filer
+    // is the one saving; anyone else saving (a correction by someone else) keeps what was saved.
+    homeAddress: draft.legs.some((l) => l.travelFrom === "Home" || l.travelTo === "Home")
+      ? ((base.employeeId ?? session.employeeId) === session.employeeId ? session.homeAddress || base.homeAddress || "" : base.homeAddress || "")
+      : "",
   };
 }
 

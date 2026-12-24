@@ -72,6 +72,7 @@ export const TABS: TabSpec[] = [
       "workplace_group",
       "share_corrections",
       "visit_purpose",
+      "home_address",
     ],
   },
 

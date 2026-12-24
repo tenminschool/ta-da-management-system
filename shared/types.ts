@@ -535,6 +535,11 @@ export interface RequestRecord {
   shareCorrections: ShareCorrection[];
   /** Inside-city visit to one of our offices: why they went (purpose holds the office's name there). */
   visitPurpose: string;
+  /**
+   * The filer's home address from their HR profile, saved with the claim when a trip starts or ends
+   * at Home, so reviewers can see where "Home" is. Empty otherwise, and on claims filed before this.
+   */
+  homeAddress: string;
 }
 
 export interface ShareCorrection {

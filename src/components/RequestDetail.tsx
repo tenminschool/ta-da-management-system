@@ -445,6 +445,9 @@ export default function RequestDetail({
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="truncate text-sm font-medium text-slate-800">{l.travelFrom} → {l.travelTo}</p>
+                        {r.homeAddress && (l.travelFrom === "Home" || l.travelTo === "Home") && (
+                          <p className="mt-0.5 text-xs text-slate-400">Home: {r.homeAddress}</p>
+                        )}
                         <p className="mt-0.5 text-xs text-slate-500">{l.travelDate} · {l.mode}{l.rideType ? ` (${l.rideType})` : ""}</p>
                       </div>
                       <span className="shrink-0 text-sm font-bold text-slate-800">
@@ -470,7 +473,12 @@ export default function RequestDetail({
                       <tr key={i}>
                         <td className="py-2 pr-3 text-slate-600">{l.travelDate}</td>
                         <td className="py-2 pr-3 text-slate-600">{l.mode}{l.rideType ? ` (${l.rideType})` : ""}</td>
-                        <td className="py-2 pr-3 text-slate-600">{l.travelFrom} → {l.travelTo}</td>
+                        <td className="py-2 pr-3 text-slate-600">
+                          {l.travelFrom} → {l.travelTo}
+                          {r.homeAddress && (l.travelFrom === "Home" || l.travelTo === "Home") && (
+                            <p className="mt-0.5 text-xs text-slate-400">Home: {r.homeAddress}</p>
+                          )}
+                        </td>
                         <td className="py-2 text-right font-medium text-slate-800">
                           <Money value={l.amount} currency={currency} />
                         </td>
