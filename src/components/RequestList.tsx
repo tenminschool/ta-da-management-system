@@ -250,6 +250,17 @@ export default function RequestList({
               ))}
             </select>
 
+            <select
+              className="field min-w-0"
+              value={claimType}
+              onChange={(e) => { setClaimType(e.target.value); setPicked(new Set()); }}
+              aria-label="Claim type"
+            >
+              <option value="">All claims ({beforeType.length})</option>
+              <option value="single">Single claim ({beforeType.filter((r) => !r.groupId).length})</option>
+              <option value="group">Group claim ({beforeType.filter((r) => !!r.groupId).length})</option>
+            </select>
+
             {(showFilters || selectable) && (units.length > 0 || hasNoUnit) && (
               <select
                 className="field min-w-0"
@@ -287,26 +298,6 @@ export default function RequestList({
                 </select>
               </>
             )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold text-slate-500">Claim type</span>
-            <div className="inline-flex rounded-lg bg-slate-100 p-0.5">
-              {([["", "All"], ["single", "Single claim"], ["group", "Group claim"]] as const).map(([k, label]) => (
-                <button
-                  key={k}
-                  onClick={() => { setClaimType(k); setPicked(new Set()); }}
-                  className={`flex h-8 items-center rounded-md px-3 text-xs font-semibold transition ${
-                    claimType === k ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  {label}
-                  <span className="ml-1.5 tabular-nums opacity-60">
-                    {k ? beforeType.filter((r) => (k === "group") === !!r.groupId).length : beforeType.length}
-                  </span>
-                </button>
-              ))}
-            </div>
           </div>
 
           {quickFilters?.length && (
