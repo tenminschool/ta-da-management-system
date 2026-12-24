@@ -11,6 +11,65 @@ import { shownRequestId } from "../lib/requestId";
 /** The business-unit filter value for claims saved before units were recorded. */
 const NO_UNIT = "__none";
 
+/** Colours that tie a group claim's rows together, cycled per group on screen. */
+const GROUP_TONES = [
+  { bar: "border-l-sky-500", head: "bg-sky-50 text-sky-800", chip: "bg-sky-100 text-sky-800" },
+  { bar: "border-l-violet-500", head: "bg-violet-50 text-violet-800", chip: "bg-violet-100 text-violet-800" },
+  { bar: "border-l-amber-500", head: "bg-amber-50 text-amber-800", chip: "bg-amber-100 text-amber-800" },
+  { bar: "border-l-emerald-500", head: "bg-emerald-50 text-emerald-800", chip: "bg-emerald-100 text-emerald-800" },
+  { bar: "border-l-rose-500", head: "bg-rose-50 text-rose-800", chip: "bg-rose-100 text-rose-800" },
+];
+type Tone = (typeof GROUP_TONES)[number];
+
+/** What the list draws: a group's header line, or one claim (tinted when it is part of a group). */
+type Line =
+  | { kind: "head"; groupId: string; owner: string; ownerId: string; size: number; shown: number; tone: Tone }
+  | { kind: "row"; r: RequestListItem; tone?: Tone; owner?: boolean; last?: boolean };
+
+/** Keeps the list's order, but pulls every claim of one group claim together, the filer's first. */
+function arrange(rows: RequestListItem[]): Line[] {
+  const byGroup = new Map<string, RequestListItem[]>();
+  for (const r of rows) if (r.groupId) byGroup.set(r.groupId, [...(byGroup.get(r.groupId) || []), r]);
+  const lines: Line[] = [];
+  const done = new Set<string>();
+  let n = 0;
+  for (const r of rows) {
+    if (!r.groupId) { lines.push({ kind: "row", r }); continue; }
+    if (done.has(r.groupId)) continue;
+    done.add(r.groupId);
+    const tone = GROUP_TONES[n++ % GROUP_TONES.length];
+    const members = [...byGroup.get(r.groupId)!].sort(
+      (a, b) => Number(b.requestId === b.groupId) - Number(a.requestId === a.groupId),
+    );
+    lines.push({
+      kind: "head", groupId: r.groupId, owner: r.groupOwnerName, ownerId: r.groupOwnerId,
+      size: r.groupSize || members.length, shown: members.length, tone,
+    });
+    members.forEach((m, i) =>
+      lines.push({ kind: "row", r: m, tone, owner: m.requestId === m.groupId, last: i === members.length - 1 }));
+  }
+  return lines;
+}
+
+function GroupHead({ line }: { line: Extract<Line, { kind: "head" }> }) {
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+      <span className="font-bold uppercase tracking-wide">Group claim {shownRequestId(line.groupId)}</span>
+      <span>· {line.size} {line.size === 1 ? "person" : "people"}</span>
+      {line.shown < line.size && <span className="opacity-70">({line.shown} shown here)</span>}
+      <span>· Filed by <span className="font-semibold">{line.owner || "—"}</span>{line.ownerId ? ` (${line.ownerId})` : ""}</span>
+    </span>
+  );
+}
+
+function RoleBadge({ owner, tone }: { owner?: boolean; tone: Tone }) {
+  return owner ? (
+    <span className={`ml-1.5 rounded px-1.5 py-0.5 text-[10px] font-bold ${tone.chip}`}>FILED BY · OWNER</span>
+  ) : (
+    <span className="ml-1.5 rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-500 ring-1 ring-slate-200">MEMBER</span>
+  );
+}
+
 export default function RequestList({
   scope, title, subtitle, onOpen, refreshKey, showEmployee = true, showFilters = false,
   group, onClearGroup, quickFilters, selectable = false,
@@ -44,6 +103,8 @@ export default function RequestList({
   const [travelScope, setTravelScope] = useSticky(`${listKey}|travel`, "");
   const [waiting, setWaiting] = useSticky(`${listKey}|waiting`, "");
   const [quick, setQuick] = useSticky(`${listKey}|quick`, "");
+  /** "" for every claim, "single" for one-person claims, "group" for team-trip claims. */
+  const [claimType, setClaimType] = useSticky(`${listKey}|claimType`, "");
   const open = (id: string) => { rememberScroll(listKey); onOpen(id); };
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [exporting, setExporting] = useState(false);
@@ -79,7 +140,7 @@ export default function RequestList({
 
   // Everything but the quick buttons: what those buttons count, so their numbers follow the
   // workplace group, search and other filters.
-  const beforeQuick = useMemo(() => {
+  const beforeType = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return rows.filter((r) => {
       if (groupStatuses && !groupStatuses.includes(r.status)) return false;
@@ -89,16 +150,22 @@ export default function RequestList({
       if (travelScope && r.scope !== travelScope) return false;
       if (waiting && r.waitingOn !== waiting) return false;
       if (!needle) return true;
-      return [r.requestId, r.employeeName, r.employeeId, r.email, r.city, r.destination, r.purpose, r.department]
+      return [r.requestId, r.employeeName, r.employeeId, r.email, r.city, r.destination, r.purpose, r.department, r.groupId, r.groupOwnerName]
         .some((v) => String(v || "").toLowerCase().includes(needle));
     });
   }, [rows, q, status, department, unit, travelScope, waiting, groupStatuses]);
+  const beforeQuick = useMemo(
+    () => (claimType ? beforeType.filter((r) => (claimType === "group") === !!r.groupId) : beforeType),
+    [beforeType, claimType],
+  );
   const filtered = useMemo(
     () => (quickStatuses ? beforeQuick.filter((r) => quickStatuses.includes(r.status)) : beforeQuick),
     [beforeQuick, quickStatuses],
   );
 
-  const activeFilters = [status, department, unit, travelScope, waiting, quick, q.trim()].filter(Boolean).length;
+  const lines = useMemo(() => arrange(filtered), [filtered]);
+
+  const activeFilters = [status, department, unit, travelScope, waiting, quick, claimType, q.trim()].filter(Boolean).length;
   const pickedRows = filtered.filter((r) => picked.has(r.requestId));
   const allPicked = !!filtered.length && pickedRows.length === filtered.length;
   const toggle = (id: string) =>
@@ -146,6 +213,7 @@ export default function RequestList({
     setUnit("");
     setTravelScope("");
     setWaiting("");
+    setClaimType("");
   }
 
   return (
@@ -219,6 +287,26 @@ export default function RequestList({
                 </select>
               </>
             )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold text-slate-500">Claim type</span>
+            <div className="inline-flex rounded-lg bg-slate-100 p-0.5">
+              {([["", "All"], ["single", "Single claim"], ["group", "Group claim"]] as const).map(([k, label]) => (
+                <button
+                  key={k}
+                  onClick={() => { setClaimType(k); setPicked(new Set()); }}
+                  className={`flex h-8 items-center rounded-md px-3 text-xs font-semibold transition ${
+                    claimType === k ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  {label}
+                  <span className="ml-1.5 tabular-nums opacity-60">
+                    {k ? beforeType.filter((r) => (k === "group") === !!r.groupId).length : beforeType.length}
+                  </span>
+                </button>
+              ))}
+            </div>
           </div>
 
           {quickFilters?.length && (
@@ -316,8 +404,12 @@ export default function RequestList({
           <>
             {/* Phones: one tappable card per claim — tables don't fit a phone. */}
             <ul className="space-y-2 md:hidden">
-              {filtered.map((r) => (
-                <li key={r.requestId} className="flex items-start gap-2">
+              {lines.map((line) => line.kind === "head" ? (
+                <li key={`g-${line.groupId}`} className={`rounded-lg border-l-4 px-3 py-2 ${line.tone.bar} ${line.tone.head}`}>
+                  <GroupHead line={line} />
+                </li>
+              ) : ((r) => (
+                <li key={r.requestId} className={`flex items-start gap-2 ${line.tone ? `-mt-1 border-l-4 pl-2 ${line.tone.bar}` : ""}`}>
                   {selectable && (
                     <label className="flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center">
                       <input
@@ -337,7 +429,7 @@ export default function RequestList({
                       <div className="min-w-0">
                         <span className="font-mono text-xs font-semibold text-slate-700">{shownRequestId(r.requestId)}</span>
                         {r.isMine && <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">YOU</span>}
-                        {r.groupId && <span className="ml-1.5 rounded bg-sky-50 px-1.5 py-0.5 text-[10px] font-bold text-sky-700 ring-1 ring-sky-200">GROUP CLAIM</span>}
+                        {line.tone && <RoleBadge owner={line.owner} tone={line.tone} />}
                         {showEmployee && (
                           <span className="mt-0.5 block truncate text-sm font-medium text-slate-800">
                             {r.employeeName} <span className="text-xs font-normal text-slate-400">{r.employeeId}</span>
@@ -365,7 +457,7 @@ export default function RequestList({
                     )}
                   </button>
                 </li>
-              ))}
+              ))(line.r))}
             </ul>
 
             {/* Tablet and up: the full table */}
@@ -384,11 +476,17 @@ export default function RequestList({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filtered.map((r) => (
+                  {lines.map((line) => line.kind === "head" ? (
+                    <tr key={`g-${line.groupId}`} className={line.tone.head}>
+                      <td colSpan={99} className={`border-l-4 px-3 py-2 ${line.tone.bar}`}>
+                        <GroupHead line={line} />
+                      </td>
+                    </tr>
+                  ) : ((r) => (
                     <tr
                       key={r.requestId}
                       onClick={() => open(r.requestId)}
-                      className="cursor-pointer transition hover:bg-slate-50"
+                      className={`cursor-pointer transition hover:bg-slate-50 ${line.tone ? `border-l-4 ${line.tone.bar}` : ""}`}
                     >
                       {selectable && (
                         <td className="px-1 py-1" onClick={(e) => e.stopPropagation()}>
@@ -406,7 +504,7 @@ export default function RequestList({
                       <td className="px-3 py-3">
                         <span className="font-mono text-xs font-semibold text-slate-700">{shownRequestId(r.requestId)}</span>
                         {r.isMine && <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">YOU</span>}
-                        {r.groupId && <span className="ml-1.5 rounded bg-sky-50 px-1.5 py-0.5 text-[10px] font-bold text-sky-700 ring-1 ring-sky-200">GROUP CLAIM</span>}
+                        {line.tone && <RoleBadge owner={line.owner} tone={line.tone} />}
                         <span className="mt-0.5 block text-xs text-slate-400">{r.fromDate}</span>
                       </td>
                       {showEmployee && (
@@ -437,7 +535,7 @@ export default function RequestList({
                         <Money value={r.finalPayable} />
                       </td>
                     </tr>
-                  ))}
+                  ))(line.r))}
                 </tbody>
               </table>
             </div>
