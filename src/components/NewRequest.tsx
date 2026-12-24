@@ -5,7 +5,7 @@ import {
 import { api } from "../api.js";
 import {
   addDays, bankPayoutAllowed, canonicalPlace, cfgNum, cfgStr, computeRequest, eligibleModes, emptyDraft, isWeekend, partyBand,
-  impliedLegs, insidePerTravellerAmount, money, perDiemEndDate, personalVehicleRate, personalVehicleRateFor, teamPayoutSplit, todayISO, type ModeOption,
+  impliedLegs, insidePerTravellerAmount, money, perDiemEndDate, personalVehicleRate, personalVehicleRateFor, rideShareVehicles, teamPayoutSplit, todayISO, type ModeOption,
 } from "../../shared/policy.js";
 import type { Leg, Policy, RequestDraft, RequestRecord, SessionUser, TeamMember, UnlockRequest, VehicleRegistration } from "../../shared/types.js";
 import { Card, ChoiceGrid, Field, Modal, Money, MultiSelect, Notice, SearchInput, Spinner, Toggle } from "./ui.js";
@@ -1165,6 +1165,7 @@ function StepTransport({
         chained={draft.tripDirection === "more_ways"}
         legModes={modes}
         policy={policy}
+        band={partyBand(user.band, draft.travelType, draft.teamMembers.map((m) => m.band))}
         myVehicle={myVehicle}
         homeAddress={draft.startFrom === "home" ? user.homeAddress : undefined}
         onVehicleChange={onVehicleChange}
@@ -1227,9 +1228,11 @@ function StepTransport({
 const PER_TRAVELLER_MODES = new Set(["Bus", "Train", "Flight"]);
 
 function LegsEditor({
-  draft, set, currency, title, subtitle, autoCount, chained = false, legModes, policy, myVehicle, onVehicleChange, homeAddress,
+  draft, set, currency, title, subtitle, autoCount, chained = false, legModes, policy, band, myVehicle, onVehicleChange, homeAddress,
 }: {
   draft: RequestDraft;
+  /** The band the trip is judged by: the traveller's own, or the team's most senior. */
+  band: string;
   set: (p: Partial<RequestDraft>) => void;
   currency: string;
   title: string;
@@ -1272,15 +1275,14 @@ function LegsEditor({
   }
   const leg = (i: number) => legs[i];
 
-  // Pathao / Uber: alone it is a bike; a team may also take a CNG or a car.
-  const rideTypes = draft.travelType === "team" ? ["Bike", "CNG", "Car"] : ["Bike"];
-  // Moving from a team trip to a solo one leaves a CNG or car choice that is no longer allowed.
+  // Pathao / Uber: a team, or Bands A and B (as set in Config), may take a bike, CNG or car; else a bike.
+  const rideTypes = rideShareVehicles(policy, band, draft.travelType);
+  // Moving to a trip that no longer allows a CNG or car (a team trip turned solo) resets it to a bike.
   useEffect(() => {
-    if (draft.travelType === "team") return;
-    if (legs.some((l) => l.mode === "RideSharing" && l.rideType !== "Bike")) {
-      set({ legs: legs.map((l) => (l.mode === "RideSharing" ? { ...l, rideType: "Bike" } : l)) });
+    if (legs.some((l) => l.mode === "RideSharing" && l.rideType && !rideTypes.includes(l.rideType))) {
+      set({ legs: legs.map((l) => (l.mode === "RideSharing" && !rideTypes.includes(l.rideType || "") ? { ...l, rideType: "Bike" } : l)) });
     }
-  }, [draft.travelType]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rideTypes.join()]); // eslint-disable-line react-hooks/exhaustive-deps
   const rideSelect = (l: Leg, i: number) => l.mode !== "RideSharing" ? null : (
     <div className="mt-2 flex items-center gap-2 text-sm">
       <span className="text-xs font-semibold text-slate-500">Vehicle</span>
@@ -1289,7 +1291,7 @@ function LegsEditor({
         {rideTypes.map((t) => <option key={t} value={t}>{t}</option>)}
       </select>
       <span className="text-xs text-slate-400">
-        {draft.travelType === "team" ? "Pathao / Uber bike, CNG or car" : "Pathao / Uber bike only"}
+        {rideTypes.length > 1 ? "Pathao / Uber bike, CNG or car" : "Pathao / Uber bike only"}
       </span>
     </div>
   );

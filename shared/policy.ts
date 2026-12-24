@@ -187,6 +187,22 @@ export function workingHours(start: string, end: string): number {
   return Math.round((mins / 60) * 100) / 100;
 }
 
+/** Config key: the bands whose ride sharing (Pathao / Uber) may be a CNG or car even when travelling alone. */
+export const RIDE_SHARE_ANY_VEHICLE_BANDS_KEY = "RIDE_SHARING_ANY_VEHICLE_BANDS";
+
+/**
+ * The vehicles a ride-sharing trip may be. A team can take a bike, CNG or car. Alone it is a bike,
+ * except for the bands named in RIDE_SHARING_ANY_VEHICLE_BANDS (A and B unless Admin changes it),
+ * who may also take a CNG or car. On a team trip `band` is the team's most senior band.
+ */
+export function rideShareVehicles(policy: Policy, band: string, travelType: string): string[] {
+  const all = ["Bike", "CNG", "Car"];
+  if (travelType === "team") return all;
+  const bands = cfgStr(policy, RIDE_SHARE_ANY_VEHICLE_BANDS_KEY, "A,B")
+    .split(",").map((b) => b.trim().toUpperCase()).filter(Boolean);
+  return bands.includes(String(band || "").trim().toUpperCase()) ? all : ["Bike"];
+}
+
 /** Config key for the flat personal-vehicle rate, BDT per km. */
 export const PERSONAL_VEHICLE_RATE_KEY = "PERSONAL_VEHICLE_RATE_PER_KM";
 /** Used when the Config row is missing or blank. */
@@ -352,9 +368,9 @@ export function eligibleModes(policy: Policy, ctx: EligibilityContext): ModeOpti
     push("CompanyVehicle", true);
     push("PersonalVehicle", true);
     push("RideSharing", true);
-    // One person rides a bike; a team can book a bike, CNG or car. Say so in the option.
+    // Which vehicles the ride may be, said in the option itself.
     const rs = out.find((o) => o.mode === "RideSharing");
-    if (rs) rs.label = ctx.travelType === "team" ? "Ride Sharing — Bike / CNG / Car (Pathao / Uber)" : "Ride Sharing — Bike (Pathao / Uber)";
+    if (rs) rs.label = `Ride Sharing — ${rideShareVehicles(policy, ctx.band, ctx.travelType).join(" / ")} (Pathao / Uber)`;
     return out;
   }
 
@@ -996,15 +1012,16 @@ export function computeRequest(policy: Policy, rawDraft: RequestDraft, user: Ses
       exceptionClaimed: draft.exceptionClaimed,
       carSpecialApproval: draft.carSpecialApproval,
     });
-    // Ride sharing (Pathao / Uber): alone it is a bike; a team may also take a CNG or a car.
+    // Ride sharing (Pathao / Uber): a team, or a band named in Config, may take a bike, CNG or car;
+    // anyone else alone takes a bike.
     if (draft.legs.some((l) => l.mode === "RideSharing")) {
-      const allowed = draft.travelType === "team" ? ["Bike", "CNG", "Car"] : ["Bike"];
+      const allowed = rideShareVehicles(policy, tripBandName, draft.travelType);
       for (const l of draft.legs.filter((x) => x.mode === "RideSharing")) {
         if (!l.rideType) errors.push("Choose the vehicle for every ride-sharing trip.");
         else if (!allowed.includes(l.rideType)) {
-          errors.push(draft.travelType === "team"
+          errors.push(allowed.length > 1
             ? "Ride sharing can be a Pathao / Uber bike, CNG or car."
-            : "Ride sharing on your own is a Pathao / Uber bike only. CNG and car are for team travel.");
+            : `Ride sharing on your own is a Pathao / Uber bike only for Band ${tripBandName}. CNG and car are for team travel.`);
         }
       }
     }

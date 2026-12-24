@@ -158,6 +158,7 @@ export const TABS: TabSpec[] = [
       ["OFFICE_MEAL_DEDUCTION", 75, "Deducted from Per-Diem (BDT) when an office meal was taken", "2026-01-01"],
       ["FUEL_RATE_BIKE", 3, "Reimbursement per KM for a personal bike (BDT/km)", "2026-01-01"],
       ["FUEL_RATE_CAR", 10, "Reimbursement per KM for a personal car (BDT/km)", "2026-01-01"],
+      ["RIDE_SHARING_ANY_VEHICLE_BANDS", "A,B", "Bands (comma-separated) whose ride sharing may be a CNG or car even when travelling alone. Everyone else alone takes a bike; a team can take any.", "2026-01-01"],
       ["PERSONAL_VEHICLE_RATE_PER_KM", 20, "Personal vehicle: BDT paid per km (5 km at 20 = 100). Set on the Config page.", "2026-01-01"],
       ["TEAM_CAR_MIN_MEMBERS", 3, "Minimum team size before Car becomes selectable for team travel", "2026-01-01"],
       ["RENT_A_CAR_LIMIT", 6000, "Maximum rent-a-car cost (BDT) one way", "2026-01-01"],
