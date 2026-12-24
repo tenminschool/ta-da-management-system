@@ -682,13 +682,23 @@ app.get("/api/requests", requireAuth, handler(async (req, res) => {
     returned: "Employee — correction needed",
     draft: "Employee — not submitted",
   };
+  // A team trip's main claim is the one its filer submitted; each share links to it.
+  const byId = new Map(all.map((r) => [r.requestId, r]));
+  const groupSize = new Map<string, number>();
+  for (const r of all) if (r.linkedTo) groupSize.set(r.linkedTo, (groupSize.get(r.linkedTo) || 1) + 1);
   const decorate = (r: RequestRecord) => {
     const a = approvalByRequest.get(r.requestId);
+    // Set on every claim that belongs to a team trip: the main claim's own ID.
+    const groupId = r.linkedTo || (hasChildren.has(r.requestId) ? r.requestId : "");
+    const owner = groupId ? byId.get(groupId) : undefined;
     return {
       ...r,
       isMine: isMine(r),
-      // Set on every claim that belongs to a team trip: the main claim's own ID.
-      groupId: r.linkedTo || (hasChildren.has(r.requestId) ? r.requestId : ""),
+      groupId,
+      /** Who filed the team trip (the main claim's employee), and how many claims it has. */
+      groupOwnerName: owner?.employeeName || "",
+      groupOwnerId: owner?.employeeId || "",
+      groupSize: groupId ? groupSize.get(groupId) || 1 : 0,
       waitingOn: WAITING[r.status] || "",
       lastAction: a?.last_action || "",
       lastActionAt: a?.last_action_at || "",

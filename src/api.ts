@@ -110,6 +110,11 @@ export interface RequestListItem extends RequestRecord {
   isMine: boolean;
   /** Set when this claim belongs to a team trip: the team's main claim ID. */
   groupId: string;
+  /** Who filed the team trip — the employee on the main claim. */
+  groupOwnerName: string;
+  groupOwnerId: string;
+  /** How many claims the team trip has (the filer's plus one per member); 0 when not a group claim. */
+  groupSize: number;
   /** Which desk it is waiting on right now, e.g. "Administration". */
   waitingOn: string;
   lastAction: string;
