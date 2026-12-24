@@ -242,6 +242,25 @@ export async function profileBkash(
 }
 
 /**
+ * A person's home address (`present_address` on their 10MS employee profile), looked up with the
+ * viewer's own token. Blank when they cannot be found or have none. Server-side only: it is never
+ * part of a directory search answer.
+ */
+export async function profileHomeAddress(accessToken: string, employeeId: string, name: string): Promise<string> {
+  const person = (await searchAdmins(accessToken, employeeId, 50)).find((p) => p.employeeId === employeeId)
+    ?? (name ? (await searchAdmins(accessToken, name, 50)).find((p) => p.employeeId === employeeId) : undefined);
+  if (!person?.userId) return "";
+  try {
+    const res = await ask(`/v1/admin/profile/${encodeURIComponent(person.userId)}`, accessToken);
+    if (!res.ok) return "";
+    const body = (await res.json()) as { data?: { user?: Record<string, unknown> } };
+    return addressOf(body?.data?.user?.present_address);
+  } catch {
+    return "";
+  }
+}
+
+/**
  * Resolves the HR record's `supervisor` (a display name only) to that person's
  * employee ID and email by searching the directory. Returns null unless
  * exactly one person has that name, so a duplicate name never routes a claim
