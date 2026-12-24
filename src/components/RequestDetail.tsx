@@ -377,7 +377,11 @@ export default function RequestDetail({
               {/* Where the trip began: the first trip's start (Home, the office, or an
                   "Others" place). */}
               {String(r.legs?.[0]?.travelFrom || "").trim() && (
-                <Row label="Travelling from" value={String(r.legs[0].travelFrom).trim()} />
+                <Row
+                  label="Travelling from"
+                  value={String(r.legs[0].travelFrom).trim()}
+                  sub={String(r.legs[0].travelFrom).trim() === "Home" && r.homeAddress ? r.homeAddress : undefined}
+                />
               )}
               {/* Inside-city trips carry a kind as well as a name; show both
                   when both are there, and never an empty dash for the kind. */}
@@ -876,11 +880,12 @@ function lastRemark(a: ApprovalRow | null): string {
   return a.paymentRemarks || a.financeRemarks || a.adminRemarks || a.managerRemarks || "";
 }
 
-function Row({ label, value }: { label: string; value: string }) {
+function Row({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <div>
       <dt className="text-xs font-semibold uppercase tracking-wide text-slate-400">{label}</dt>
       <dd className="mt-0.5 text-sm text-slate-700">{value}</dd>
+      {sub && <dd className="mt-0.5 text-xs text-slate-500">{sub}</dd>}
     </div>
   );
 }
