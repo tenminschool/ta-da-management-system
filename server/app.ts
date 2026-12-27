@@ -20,7 +20,7 @@ import {
   withLock, type Row,
 } from "./db.js";
 import { hasRole, signToken, verifyToken, type Session } from "./auth.js";
-import { addressOf, bandForPosition, bkashOf, fetchOwnGroups, listDirectoryPeople, nameOf, profileWorkplaceGroup, workplaceGroupIn, type DirectoryPerson, fetchPermissions, GROUP_FOR_ROLE, PERMISSION_FOR_ROLE, profileBkash, profileHomeAddress, resolveSupervisor, searchAdmins, TenMSVerifyError, verifyAccessToken } from "./tenms.js";
+import { addressOf, bandOfRecord, bkashOf, fetchOwnGroups, listDirectoryPeople, nameOf, profileWorkplaceGroup, workplaceGroupIn, type DirectoryPerson, fetchPermissions, GROUP_FOR_ROLE, PERMISSION_FOR_ROLE, profileBkash, profileHomeAddress, resolveSupervisor, searchAdmins, TenMSVerifyError, verifyAccessToken } from "./tenms.js";
 import { documentFileName, MAX_UPLOAD_BYTES, planUpload, UploadError } from "./uploads.js";
 import { planClaimMail, planUnlockMail, planVehicleMail } from "./mail.js";
 import {
@@ -127,7 +127,7 @@ async function fillBandAndGender(
     try {
       for (const p of await searchAdmins(accessToken, q, 50)) {
         if (p.employeeId !== who.employeeId && !(email && p.email.trim().toLowerCase() === email)) continue;
-        band ||= p.band.replace(/^band\s*/i, "").trim().toUpperCase();
+        band ||= p.band;
         gender ||= p.gender;
       }
     } catch (err) {
@@ -188,7 +188,8 @@ app.post("/api/auth/tenms", handler(async (req, res) => {
     name: profile.name || email,
     email,
     gender: hr.gender || "",
-    band: bandForPosition(hr.current_hr_position || hr.designation || hr.job_role),
+    // From the current HR position; when that matches no known title, the record's own Band field.
+    band: bandOfRecord(hr),
     department: hr.department || hr.current_department || "",
     designation: hr.current_hr_position || hr.designation || hr.job_role || "",
     workplace: workplaceOf(hr.current_workplace),
@@ -243,7 +244,9 @@ app.get("/api/me", requireAuth, handler(async (req, res) => {
   // blank until the person signs out. Anyone who has both costs no extra call.
   let { band, gender } = current;
   if (own && sameAccount) {
-    ({ band, gender } = await fillBandAndGender(tenmsToken, current));
+    // The HR record decides (position first, then its Band field), so a fixed or newly added band
+    // shows from the next page load; anything still blank comes from the directory.
+    ({ band, gender } = await fillBandAndGender(tenmsToken, { ...current, band: own.band || current.band, gender: own.gender || current.gender }));
     // Roles change only when the permission list was read too; the profile fields always refresh.
     if (permissions) roles = rolesFor(own.groups, permissions);
     const { expiresAt: _e, ...base } = req.session;
