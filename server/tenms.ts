@@ -204,7 +204,7 @@ export async function searchAdmins(
       email: str(u.username) || str(u.email),
       department: str(u.current_department) || str(u.department),
       designation: str(u.designation) || str(u.job_role),
-      band: str(u.band),
+      band: bandOfRecord(u),
       gender: str(u.gender),
       supervisor: str(u.supervisor),
       supervisorEmail: str(u.supervisor_email).toLowerCase(),
@@ -283,6 +283,22 @@ export async function resolveSupervisor(
   return null;
 }
 
+/** A band as the HR record spells it ("Band E", "c1", " E ") cleaned to A, B, C1, C2, D or E; blank otherwise. */
+export function cleanBand(v: unknown): string {
+  const b = String(v ?? "").replace(/^\s*band\s*/i, "").replace(/\s+/g, "").toUpperCase();
+  return ["A", "B", "C1", "C2", "D", "E"].includes(b) ? b : "";
+}
+
+/**
+ * The person's band: worked out from the current HR position first; when that is blank or matches
+ * no known title, the record's own `band` field is used as it is.
+ */
+export function bandOfRecord(rec: { current_hr_position?: unknown; designation?: unknown; job_role?: unknown; band?: unknown } | undefined | null): string {
+  if (!rec) return "";
+  const s = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  return bandForPosition(s(rec.current_hr_position) || s(rec.designation) || s(rec.job_role)) || cleanBand(rec.band);
+}
+
 /**
  * Band by HR position. The managerial and specialist paths sit on the same
  * band at each level, so both are listed together.
@@ -352,14 +368,14 @@ export function bkashOf(v: unknown): string {
   return String(v || "").replace(/\D/g, "").replace(/^880/, "0").match(/^01[3-9]\d{8}$/)?.[0] ?? "";
 }
 
-export async function fetchOwnGroups(accessToken: string): Promise<{ email: string; groups: string[]; homeAddress: string; bkashNumber: string; businessUnit: string } | null> {
+export async function fetchOwnGroups(accessToken: string): Promise<{ email: string; groups: string[]; homeAddress: string; bkashNumber: string; businessUnit: string; band: string; gender: string } | null> {
   try {
     const res = await ask("/v1/admin/me", accessToken);
     if (!res.ok) {
       console.warn(`[tenms] groups request failed (${res.status}).`);
       return null;
     }
-    const body = (await res.json()) as { data?: { user?: { groups?: unknown; username?: unknown; email?: unknown; present_address?: unknown; bkash_number?: unknown; current_workplace_group?: unknown } } };
+    const body = (await res.json()) as { data?: { user?: { groups?: unknown; username?: unknown; email?: unknown; present_address?: unknown; bkash_number?: unknown; current_workplace_group?: unknown; current_hr_position?: unknown; designation?: unknown; job_role?: unknown; band?: unknown; gender?: unknown } } };
     const user = body?.data?.user;
     const groups = user?.groups;
     // Who the token belongs to, so the caller can check it is the person signed in.
@@ -369,6 +385,8 @@ export async function fetchOwnGroups(accessToken: string): Promise<{ email: stri
       homeAddress: addressOf(user?.present_address),
       bkashNumber: bkashOf(user?.bkash_number),
       businessUnit: workplaceGroupIn(user),
+      band: bandOfRecord(user),
+      gender: typeof user?.gender === "string" ? user.gender.trim() : "",
       groups: Array.isArray(groups) ? groups.filter((g): g is string => typeof g === "string").map((g) => g.trim().toLowerCase()) : [],
     };
   } catch (err) {
