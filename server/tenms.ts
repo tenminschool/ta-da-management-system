@@ -314,7 +314,11 @@ const BAND_BY_POSITION: Record<string, string> = Object.fromEntries(
 );
 
 /** Band E is a group of employment types rather than a ladder, so those match by keyword. */
-const BAND_E_WORDS = ["temporary", "intern", "contractor", "part-time", "part time", "consultant", "project executive", "admin executive", "student advisor"];
+const BAND_E_WORDS = [
+  "temporary", "intern", "contractor", "part-time", "part time", "consultant", "project executive", "admin executive", "student advisor",
+  "contributor", "instructor", "mis executive", "product strategist", "project associate", "project strategist", "quality assurer",
+  "teacher", "teaching fellow", "team lead", "trainer",
+];
 
 /** Lower-case, abbreviations spelled out, punctuation turned into spaces. */
 function tidy(position: string): string {
