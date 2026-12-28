@@ -1169,6 +1169,7 @@ function StepTransport({
         legModes={modes}
         policy={policy}
         band={partyBand(user.band, draft.travelType, draft.teamMembers.map((m) => m.band))}
+        gender={user.gender}
         myVehicle={myVehicle}
         homeAddress={draft.startFrom === "home" ? user.homeAddress : undefined}
         onVehicleChange={onVehicleChange}
@@ -1231,9 +1232,11 @@ function StepTransport({
 const PER_TRAVELLER_MODES = new Set(["Bus", "Train", "Flight"]);
 
 function LegsEditor({
-  draft, set, currency, title, subtitle, autoCount, chained = false, legModes, policy, band, myVehicle, onVehicleChange, homeAddress,
+  draft, set, currency, title, subtitle, autoCount, chained = false, legModes, policy, band, gender = "", myVehicle, onVehicleChange, homeAddress,
 }: {
   draft: RequestDraft;
+  /** The claimant's gender: a woman alone may also take a CNG on ride sharing. */
+  gender?: string;
   /** The band the trip is judged by: the traveller's own, or the team's most senior. */
   band: string;
   set: (p: Partial<RequestDraft>) => void;
@@ -1279,7 +1282,7 @@ function LegsEditor({
   const leg = (i: number) => legs[i];
 
   // Pathao / Uber: a team, or Bands A and B (as set in Config), may take a bike, CNG or car; else a bike.
-  const rideTypes = rideShareVehicles(policy, band, draft.travelType);
+  const rideTypes = rideShareVehicles(policy, band, draft.travelType, gender);
   // Moving to a trip that no longer allows a CNG or car (a team trip turned solo) resets it to a bike.
   useEffect(() => {
     if (legs.some((l) => l.mode === "RideSharing" && l.rideType && !rideTypes.includes(l.rideType))) {
@@ -1294,7 +1297,7 @@ function LegsEditor({
         {rideTypes.map((t) => <option key={t} value={t}>{t}</option>)}
       </select>
       <span className="text-xs text-slate-400">
-        {rideTypes.length > 1 ? "Pathao / Uber bike, CNG or car" : "Pathao / Uber bike only"}
+        {rideTypes.length > 1 ? `Pathao / Uber ${rideTypes.map((t) => (t === "CNG" ? t : t.toLowerCase())).join(rideTypes.length > 2 ? ", " : " or ").replace(/, (?=[^,]*$)/, " or ")}` : "Pathao / Uber bike only"}
       </span>
     </div>
   );
