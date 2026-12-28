@@ -411,15 +411,19 @@ function StepTravelType({
   // onward; claimUnlockExact (an approved "Contact HR" request) only ever
   // covers the one trip that was actually asked about.
   // A claim sent back for correction is not held to the window again (from its own travel date on).
-  const claimWindowUnlocked = !!user.claimUnlockFrom || !!user.claimUnlockExact || !!correctionFrom;
-  const earliestClaimableDate = [user.claimUnlockFrom, user.claimUnlockExact, correctionFrom].filter(Boolean).sort()[0] || addDays(todayISO(), -claimWindowDays);
+  // Several single dates can be open at once, one per approved request.
+  const exactDates = String(user.claimUnlockExact || "").split(",").map((d) => d.trim()).filter(Boolean).sort();
+  const claimWindowUnlocked = !!user.claimUnlockFrom || exactDates.length > 0 || !!correctionFrom;
+  const earliestClaimableDate = [user.claimUnlockFrom, ...exactDates, correctionFrom].filter(Boolean).sort()[0] || addDays(todayISO(), -claimWindowDays);
   const unlockHint = correctionFrom
     ? `This claim was sent back for correction, so the ${claimWindowDays}-day filing window does not apply. No need to ask HR.`
-    : user.claimUnlockFrom
-    ? `Administration has unlocked late filing for you back to ${fmtDate(user.claimUnlockFrom)}.`
-    : user.claimUnlockExact
-      ? `Administration has unlocked exactly ${fmtDate(user.claimUnlockExact)} for you — no other older date.`
-      : "";
+    : [
+        user.claimUnlockFrom ? `Administration has unlocked late filing for you back to ${fmtDate(user.claimUnlockFrom)}.` : "",
+        exactDates.length
+          ? `Unlocked for you: ${exactDates.map(fmtDate).join(", ")} — other older dates still need a request.`
+          : "",
+      ].filter(Boolean).join(" ");
+  const pendingUnlocks = myUnlocks.filter((u) => u.status === "pending");
 
   return (
     <>
@@ -698,14 +702,15 @@ function StepTravelType({
             </Field>
           )}
 
-          {!claimWindowUnlocked && !outside && (
+          {/* Always there for an inside-city claim (not a correction, which has no window), so a
+              second or third older date can be asked for even while another request is waiting. */}
+          {!outside && !correctionFrom && (
             <div className="sm:col-span-2 space-y-2">
-              {latestUnlock?.status === "pending" && (
+              {pendingUnlocks.length > 0 && (
                 <Notice
                   tone="info"
-                  items={[
-                    `Your request to unlock ${fmtDate(latestUnlock.requestedFrom)} is with HR and Administration — they have been emailed, and you'll get an email when they decide.`,
-                  ]}
+                  items={pendingUnlocks.map((u) =>
+                    `Your request to unlock ${u.requestedFrom ? fmtDate(u.requestedFrom) : "an older date"} is with HR and Administration — they have been emailed, and you'll get an email when they decide.`)}
                 />
               )}
               {latestUnlock?.status === "rejected" && !declinedDismissed && (
@@ -726,11 +731,9 @@ function StepTravelType({
                   </button>
                 </div>
               )}
-              {latestUnlock?.status !== "pending" && (
-                <button type="button" className="btn-ghost text-xs" onClick={() => setContactHrOpen(true)}>
-                  Contact HR — ask to unlock an older date
-                </button>
-              )}
+              <button type="button" className="btn-ghost text-xs" onClick={() => setContactHrOpen(true)}>
+                Contact HR — ask to unlock an older date
+              </button>
             </div>
           )}
           {contactHrOpen && (

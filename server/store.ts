@@ -119,8 +119,34 @@ export async function getClaimUnlock(employeeId: string): Promise<{ from: string
   const open = (until: string | undefined) => !until || Date.now() < Date.parse(until);
   return {
     from: open(r?.claim_unlock_from_until) ? r?.claim_unlock_from || "" : "",
-    exact: open(r?.claim_unlock_exact_until) ? r?.claim_unlock_exact || "" : "",
+    exact: openExactUnlocks(r).map((u) => u.date).join(","),
   };
+}
+
+/**
+ * The one-trip unlocks still open for a person. Several can be open at once (one per approved
+ * "Contact HR" request): `claim_unlock_exact` holds the dates comma-separated and
+ * `claim_unlock_exact_until` the matching lapse times in the same order. An older row with one date
+ * and one time reads the same way.
+ */
+export function openExactUnlocks(r: Row | undefined): { date: string; until: string }[] {
+  const dates = String(r?.claim_unlock_exact || "").split(",").map((d) => d.trim());
+  const untils = String(r?.claim_unlock_exact_until || "").split(",").map((u) => u.trim());
+  return dates
+    .map((date, i) => ({ date, until: untils[i] ?? untils[0] ?? "" }))
+    .filter((u) => /^\d{4}-\d{2}-\d{2}$/.test(u.date) && (!u.until || Date.now() < Date.parse(u.until)));
+}
+
+/** Adds (or renews) one exact-date unlock, keeping the others that are still open. Empty date: clears them all. */
+export async function addExactUnlock(employeeId: string, date: string, until: string): Promise<boolean> {
+  if (!date) return setClaimUnlock(employeeId, { claim_unlock_exact: "", claim_unlock_exact_until: "" });
+  const row = (await readTab("ClaimUnlocks")).find((x) => x.employee_id === employeeId);
+  const keep = openExactUnlocks(row).filter((u) => u.date !== date);
+  const all = [...keep, { date, until }];
+  return setClaimUnlock(employeeId, {
+    claim_unlock_exact: all.map((u) => u.date).join(","),
+    claim_unlock_exact_until: all.map((u) => u.until).join(","),
+  });
 }
 
 /** One row per employee; each kind of unlock changes only its own column. */

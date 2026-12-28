@@ -18,7 +18,7 @@ import { addressOf, bandOfRecord, bkashOf, fetchOwnGroups, listDirectoryPeople, 
 import { documentFileName, MAX_UPLOAD_BYTES, planUpload, UploadError } from "./uploads.js";
 import { planClaimMail, planUnlockMail, planVehicleMail } from "./mail.js";
 import {
-  deptHeadIdFor, getClaimUnlock, fromInsideCityBlockEntry, fromRequest, fromUnlockRequest, fromVehicle, insideCityBlockedEmails,
+  deptHeadIdFor, getClaimUnlock, addExactUnlock, fromInsideCityBlockEntry, fromRequest, fromUnlockRequest, fromVehicle, insideCityBlockedEmails,
   invalidateInsideCityBlock, invalidatePolicy, loadPolicy, managesOthers, setClaimUnlock, nextRequestId, nextUnlockRequestId,
   nowISO, parseLinks, STAGE_COLUMN, toApprovalRow, toInsideCityBlockEntry, toRequest, toUnlockRequest, toVehicle,
   upsertApproval,
@@ -1637,8 +1637,10 @@ app.put("/api/requests/:id", requireAuth, handler(async (req, res) => {
   // Read once and reused below, same as on create: buildRecord's fuel_rate has
   // to be priced against the same registered vehicle the amount used.
   const session = await currentSession(req.session);
-  // A claim sent back for correction is not held to the filing window again.
-  const computation = computeRequest(policy, draft, session, existing.status === "returned" ? { correctionFrom: endedOn(existing) } : {});
+  // A claim sent back for correction is not held to the filing window again. A returned claim that was
+  // saved as a draft before this fix (status "draft" but already submitted once) still counts as one.
+  const correcting = existing.status === "returned" || (existing.status === "draft" && !!existing.submittedAt);
+  const computation = computeRequest(policy, draft, session, correcting ? { correctionFrom: endedOn(existing) } : {});
   if (submit && computation.errors.length) {
     res.status(400).json({ error: computation.errors[0], computation });
     return;
@@ -1653,7 +1655,7 @@ app.put("/api/requests/:id", requireAuth, handler(async (req, res) => {
 
   // A draft is given its claim number now, when it is submitted, dated today. A returned claim
   // keeps the number it already has.
-  const firstSubmit = submit && existing.status === "draft";
+  const firstSubmit = submit && existing.status === "draft" && !existing.submittedAt;
   const prefix = cfgStr(policy, "REQUEST_ID_PREFIX", "TA");
   // A team claim saved as a draft splits per traveller now, the same as one submitted straight away.
   // (A returned claim was split when it was first submitted.)
@@ -1663,7 +1665,8 @@ app.put("/api/requests/:id", requireAuth, handler(async (req, res) => {
     let built = buildRecord(draft, computation, session, policy, {
       ...existing,
       requestId: firstSubmit ? await nextRequestId(prefix) : existing.requestId,
-      status: submit ? "manager_review" : "draft",
+      // Saving a returned claim without sending it keeps it "returned", so it stays a correction.
+      status: submit ? "manager_review" : existing.status === "returned" ? "returned" : "draft",
       submittedAt: submit ? now : existing.submittedAt,
     });
     const split = firstSubmit && !rows.some((r) => r.linked_to === built.requestId) ? splitTeamClaim(built, policy) : null;
@@ -1672,7 +1675,7 @@ app.put("/api/requests/:id", requireAuth, handler(async (req, res) => {
     if (split) children.push(...await writeTeamShares(built, split.shares, prefix, now));
     return built;
   });
-  let mail = submit ? await onSubmitted(updated, req.session, policy, existing.status === "returned", appLink(req), String(req.headers["x-tenms-token"] || "")) : undefined;
+  let mail = submit ? await onSubmitted(updated, req.session, policy, correcting, appLink(req), String(req.headers["x-tenms-token"] || "")) : undefined;
   if (mail && children.length) mail = await startTeamShares(children, updated.requestId, req.session.name, mail, appLink(req), String(req.headers["x-tenms-token"] || ""));
 
   res.json({ request: updated, computation, mail });
@@ -2503,7 +2506,8 @@ async function applyClaimUnlock(employeeId: string, from: string): Promise<boole
  * not leave every other late claim that person might file afterward open too.
  */
 async function applyClaimUnlockExact(employeeId: string, exact: string): Promise<boolean> {
-  return setClaimUnlock(employeeId, { claim_unlock_exact: exact, claim_unlock_exact_until: exact ? await unlockExpiry() : "" });
+  // Added beside any other date already approved for them, so a second request does not cancel the first.
+  return addExactUnlock(employeeId, exact, exact ? await unlockExpiry() : "");
 }
 
 app.post("/api/admin/claim-unlock", requireAuth, handler(async (req, res) => {
