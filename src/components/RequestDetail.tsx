@@ -159,7 +159,7 @@ export default function RequestDetail({
         </div>
         <div className="flex w-full gap-2 sm:w-auto">
           {detail.canEdit && (
-            <button className="btn-ghost flex-1 sm:flex-none" onClick={() => onEdit(toDraft(r, user.workplace || ""), r.requestId, undefined, r.status === "returned" ? endedOn(r) : undefined)}>
+            <button className="btn-ghost flex-1 sm:flex-none" onClick={() => onEdit(toDraft(r, user.workplace || ""), r.requestId, undefined, r.status === "returned" || (r.status === "draft" && r.submittedAt) ? endedOn(r) : undefined)}>
               <Pencil size={16} /> Edit & resubmit
             </button>
           )}

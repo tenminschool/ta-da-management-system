@@ -800,9 +800,9 @@ export function computeRequest(policy: Policy, rawDraft: RequestDraft, user: Ses
       notes.push(
         `Filed ${daysSince} days after travel, past the ${windowDays}-day window — allowed because Administration unlocked claims from ${unlockedFrom} onward for you.`,
       );
-    } else if (unlockedExact && endedOn && endedOn === unlockedExact) {
+    } else if (unlockedExact && endedOn && unlockedExact.split(",").map((d) => d.trim()).includes(endedOn)) {
       notes.push(
-        `Filed ${daysSince} days after travel, past the ${windowDays}-day window — allowed because Administration unlocked this specific trip (${unlockedExact}) for you.`,
+        `Filed ${daysSince} days after travel, past the ${windowDays}-day window — allowed because Administration unlocked this specific trip (${endedOn}) for you.`,
       );
     } else {
       errors.push(
