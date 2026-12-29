@@ -411,8 +411,9 @@ export default function Reports({
               <Icon size={15} />
             </div>
             <div className="min-w-0">
-              <p className="truncate text-base font-bold tabular-nums leading-tight text-slate-900 sm:text-lg">
-                {value ?? <Money value={money ?? 0} currency={currency} />}
+              {/* The whole figure, never cut short: it wraps onto a second line on a narrow card. */}
+              <p className="whitespace-normal break-words text-base font-bold tabular-nums leading-tight text-slate-900 [overflow-wrap:anywhere] sm:text-lg">
+                {value ?? `${currency} ${Number(money ?? 0).toLocaleString("en-BD", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
               </p>
               <p className="text-[11px] font-medium text-slate-500">{label}</p>
             </div>

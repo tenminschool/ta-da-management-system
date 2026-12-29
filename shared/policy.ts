@@ -320,7 +320,9 @@ export function eligibleModes(policy: Policy, ctx: EligibilityContext): ModeOpti
     const allowed = (isFemaleGender(ctx.gender) ? band?.modesFemale : band?.modesMale) ?? [];
     const teamMin = cfgNum(policy, "TEAM_CAR_MIN_MEMBERS", 3);
 
-    for (const mode of ["Rickshaw", "Bike", "CNG", "Car"]) {
+    // No separate Bike option: a bike is taken through Ride Sharing (Pathao / Uber), or as your own
+    // registered bike under Personal Vehicle.
+    for (const mode of ["Rickshaw", "CNG", "Car"]) {
       // A woman travelling may take any of these whatever her band says, and
       // whatever the team is short of.
       const inBand = female || allowed.includes(mode);
@@ -338,12 +340,6 @@ export function eligibleModes(policy: Policy, ctx: EligibilityContext): ModeOpti
         } else {
           push("Car", false, "Your band needs pre-approval for Car. Tick “Car pre-approved” to claim it.");
         }
-        continue;
-      }
-      // A bike carries one person, so it is never a team option — no matter
-      // how large the team is.
-      if (ctx.travelType === "team" && mode === "Bike") {
-        push("Bike", false, "Bike is not available for team travel.");
         continue;
       }
       // A rickshaw seats two. Three travellers cannot share one, whatever the
@@ -1029,7 +1025,9 @@ export function computeRequest(policy: Policy, rawDraft: RequestDraft, user: Ses
     }
     for (const m of usedModes) {
       const chosen = opts.find((o) => o.mode === m);
-      if (!chosen) errors.push(`${m} is not available for Band ${tripBandName}.`);
+      if (!chosen) errors.push(m === "Bike"
+        ? "Bike is no longer a separate option: choose Ride Sharing (Pathao / Uber) and pick Bike, or Personal Vehicle for your own bike."
+        : `${m} is not available for Band ${tripBandName}.`);
       else if (!chosen.enabled) errors.push(chosen.reason);
     }
   }
